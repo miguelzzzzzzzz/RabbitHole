@@ -27,7 +27,8 @@ Span layout:
   rejected before running it (``invalid_args``, or no time left before the
   deadline) is a zero-length attempt 1 carrying that error.
 
-Guardrail refusals (``loop_detected``), verifier rejections
+Guardrail refusals (``loop_detected``), injection-detector flags on a tool
+result (``injection_flagged``), verifier rejections
 (``answer_rejected``) and acceptances (``answer_accepted``, with ``claims``
 and ``citations`` counts), an accepted answer whose verification ended at or
 after the deadline (``answer_after_deadline``, after its ``answer_accepted``)

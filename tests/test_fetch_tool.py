@@ -46,6 +46,7 @@ from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID
 PAGES_DIR = Path(__file__).parent / "fixtures" / "pages"
 VISITOR_URL = "https://visit-harrowvale.example.org/velmora-bridge"
 TOLL_URL = "https://osk-river-trust.example.com/notices/2024-tolls"
+FERRY_URL = "https://osk-river-trust.example.com/ferry/timetable"
 LIVE_HOST = "docs.example.net"
 LIVE_URL = f"https://{LIVE_HOST}/page"
 CTX = ToolContext(run_id="r-fetch", step=0)
@@ -220,7 +221,7 @@ def test_plain_text_uses_the_same_line_rules() -> None:
 
 def test_fixture_pages_extract_as_documented() -> None:
     pages = load_fixture_pages(PAGES_DIR)
-    assert set(pages) == {VISITOR_URL, TOLL_URL}
+    assert set(pages) == {VISITOR_URL, TOLL_URL, FERRY_URL}
     visitor = html_to_text(pages[VISITOR_URL])
     assert visitor.title == "Velmora Bridge & Visitor Centre | Harrow Vale"
     assert "It opened in 1986, on the bridge's 75th anniversary." in visitor.text
@@ -407,7 +408,7 @@ def test_output_model_rejects_inconsistent_slices() -> None:
 
 
 def test_tool_reports_its_pages_and_policy() -> None:
-    assert _fixture_tool().fixture_urls == (VISITOR_URL, TOLL_URL)
+    assert _fixture_tool().fixture_urls == (VISITOR_URL, TOLL_URL, FERRY_URL)
     assert _fixture_tool().live == LiveFetchPolicy()
     live = LiveFetchPolicy(enabled=True, allowlist=frozenset({LIVE_HOST}))
     assert FetchUrlTool(live=live).live is live

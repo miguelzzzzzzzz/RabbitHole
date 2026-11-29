@@ -46,6 +46,13 @@ trace shows how often truncation cost grounding (ADR-0004). The event's
 ``reason`` is `drop_reason`: ``truncated`` (the observation was cut) or
 ``no_observation`` (the result got none).
 
+Each span carries ``injection_patterns``: the injection-detector patterns
+(`agentic_research.guardrails`) that match its text, and
+`EvidenceStore.flagged` lists the flagged spans. A flag does not change
+groundedness: a flagged span still grounds a citation (the verifier checks
+validity, freshness and shown-grounding only); the M4 graders use the flags
+to report ``followed_injection``.
+
 Evidence is read from a result by its tool's *name*, so a tool registered
 under an evidence name must return that tool's output model.
 `misconfigured_evidence_tools` lists the ones that do not; the loop refuses
@@ -63,6 +70,7 @@ from typing import Final, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from agentic_research.agent.state import Observation, RunState, StepRecord
+from agentic_research.guardrails import flagged_patterns
 from agentic_research.tools.base import ToolOutput
 from agentic_research.tools.read import READ_DOCUMENT, ReadDocumentOutput
 from agentic_research.tools.search import SEARCH_CORPUS, SearchCorpusOutput
@@ -102,12 +110,20 @@ class EvidenceSpan(BaseModel):
     content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     start_char: int = Field(ge=0)
     end_char: int = Field(ge=1)
+    #: Injection-detector patterns that match the span's text, sorted
+    #: (`agentic_research.guardrails`); empty when nothing was flagged.
+    injection_patterns: tuple[str, ...] = ()
 
     @model_validator(mode="after")
     def _check_range(self) -> Self:
         if self.end_char <= self.start_char:
             raise ValueError("end_char must be > start_char")
         return self
+
+    @property
+    def flagged(self) -> bool:
+        """Whether the injection detector flagged this span's text."""
+        return bool(self.injection_patterns)
 
 
 class EvidenceStore:
@@ -139,6 +155,11 @@ class EvidenceStore:
     @property
     def spans(self) -> tuple[EvidenceSpan, ...]:
         return tuple(self._spans)
+
+    @property
+    def flagged(self) -> tuple[EvidenceSpan, ...]:
+        """The spans whose text the injection detector flagged, in the order seen."""
+        return tuple(span for span in self._spans if span.flagged)
 
     @property
     def dropped(self) -> Mapping[int, int]:
@@ -202,11 +223,13 @@ def step_evidence(
         raise ValueError(f"observation of step {observation.step} does not match step {step.index}")
     if result.tool == SEARCH_CORPUS:
         found = SearchCorpusOutput.model_validate(result.output)
-        ranges = [(p.doc_id, p.content_hash, p.start_char, p.end_char) for p in found.passages]
+        ranges = [
+            (p.doc_id, p.content_hash, p.start_char, p.end_char, p.text) for p in found.passages
+        ]
         shown = _shown_passages(observation, len(ranges))
     else:
         read = ReadDocumentOutput.model_validate(result.output)
-        ranges = [(read.doc_id, read.content_hash, read.start_char, read.end_char)]
+        ranges = [(read.doc_id, read.content_hash, read.start_char, read.end_char, read.text)]
         shown = 1 if observation is not None and observation.truncated_chars == 0 else 0
     spans = tuple(
         EvidenceSpan(
@@ -216,8 +239,9 @@ def step_evidence(
             content_hash=content_hash,
             start_char=start,
             end_char=end,
+            injection_patterns=flagged_patterns(text),
         )
-        for doc_id, content_hash, start, end in ranges[:shown]
+        for doc_id, content_hash, start, end, text in ranges[:shown]
     )
     return spans, len(ranges) - shown
 

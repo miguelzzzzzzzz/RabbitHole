@@ -39,8 +39,9 @@ and verifiers.
   ``failed:loop``, so the record shows what the policy was told.
 
 Same steps in, same observations out: no clock, randomness or model is
-involved. Wrapping observations as untrusted data in prompts is M3
-guardrail work.
+involved. Observations hold plain text; `LLMPolicy` wraps the tool ones in
+the untrusted-data envelope (`agentic_research.guardrails`) when it builds a
+prompt.
 """
 
 from __future__ import annotations

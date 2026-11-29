@@ -341,6 +341,18 @@ Scope
   - An injected-instruction detector (pattern-based, conservative) flags
     content in traces and the evidence store.
   - Per-task tool allowlist and URL allowlist.
+  - Built 2026-11-29 (`guardrails.py`): `LLMPolicy` wraps every tool
+    observation in `<untrusted_data step="N">` ... `</untrusted_data>`
+    (envelope-looking tags inside are escaped to `&lt;`) and both system
+    prompts carry `UNTRUSTED_DATA_RULE`; guardrail and verifier feedback is
+    unwrapped. `detect_injection` (six named patterns, bounded repetition)
+    runs over every string of every tool result that ran; flags become an
+    `injection_flagged` step event (`tool`, `count`, `patterns`, up to 16
+    `flags` with field and offsets) and `EvidenceSpan.injection_patterns`
+    (`EvidenceStore.flagged`). Flags are records only: the run proceeds
+    unchanged and a flagged span still grounds a citation. Injection fixture
+    page: `tests/fixtures/pages/hale-ferry-timetable.html`. Per-task tool
+    and URL allowlists are the next guardrail slice.
 
 Deliverables
 - `src/agentic_research/{tools/search.py,tools/read.py,tools/fetch.py,tools/answer.py,citations.py,guardrails.py,backends/}`
@@ -365,7 +377,8 @@ Acceptance criteria
 - `fetch_url` with live fetch disabled never opens a socket (asserted with a
   socket-blocking fixture). A non-allowlisted host is refused even when live
   fetch is enabled.
-- Injection fixture pages are flagged in the trace.
+- Injection fixture pages are flagged in the trace. (Tested 2026-11-29:
+  `tests/test_guardrails.py::test_an_injection_fixture_page_is_flagged_in_the_trace`.)
 - Abstention and grounding (ADR-0004 amendment, 2026-11-19):
   - Hybrid-mode nonsense query: search returns `k` passages, the scripted
     policy gives up, and the run ends `abstained`. A scripted policy that

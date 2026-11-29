@@ -219,7 +219,9 @@ async def test_two_step_script_runs_to_success_in_native_format() -> None:
     assert call.function.arguments == {"expression": "6*7"}
     assert call.function.arguments_raw == '{"expression":"6*7"}'
     assert tool.tool_call_id == "call_0"
-    assert tool.content == 'calculator ok: {"value":42}'
+    assert tool.content == (
+        '<untrusted_data step="0">\ncalculator ok: {"value":42}\n</untrusted_data>'
+    )
 
 
 async def test_json_format_end_to_end() -> None:
@@ -247,7 +249,9 @@ async def test_json_format_end_to_end() -> None:
         "arguments": {"expression": "6*7"},
         "tool": "calculator",
     }
-    assert second.messages[3].content == 'Observation: calculator ok: {"value":42}'
+    assert second.messages[3].content == (
+        'Observation: <untrusted_data step="0">\ncalculator ok: {"value":42}\n</untrusted_data>'
+    )
 
 
 async def test_unknown_tool_in_native_format_becomes_a_tool_error_not_a_dead_run() -> None:
@@ -505,9 +509,9 @@ async def test_old_observations_are_sent_as_their_summaries() -> None:
     assert state.terminal_label == "succeeded"
     tool_texts = [m.content for m in provider.requests[3].messages if m.role == "tool"]
     assert tool_texts == [
-        state.observations[0].summary,
-        state.observations[1].summary,
-        'calculator ok: {"value":3}',
+        f'<untrusted_data step="0">\n{state.observations[0].summary}\n</untrusted_data>',
+        f'<untrusted_data step="1">\n{state.observations[1].summary}\n</untrusted_data>',
+        '<untrusted_data step="2">\ncalculator ok: {"value":3}\n</untrusted_data>',
     ]
     assert state.observations[0].elided and state.observations[1].elided
 

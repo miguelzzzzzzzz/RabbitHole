@@ -70,6 +70,14 @@ step event with ``tool``, ``shown`` and ``dropped`` counts and a ``reason``
 (``truncated`` or ``no_observation``; ADR-0004), so a trace shows when and
 why truncation cost grounding.
 
+Injection flags (`agentic_research.guardrails`, ADR-0007): every tool result
+that ran (success or error) is scanned by the pattern-based injection
+detector. A result with matches gets an ``injection_flagged`` step event with
+``tool``, ``count``, the sorted distinct ``patterns`` and up to
+`MAX_TRACED_FLAGS` ``flags`` (``pattern``, ``field``, ``start``, ``end``;
+offsets into that field's string). A flag is recorded, never acted on: the run
+continues exactly as it would have.
+
 Evidence tools: the loop refuses to start (``ValueError``) if the executor's
 registry has a tool named ``search_corpus`` or ``read_document`` whose
 ``output_model`` is not that tool's output model, since the evidence store
@@ -110,6 +118,7 @@ from agentic_research.agent.state import (
 )
 from agentic_research.agent.tracing import TraceRecorder
 from agentic_research.agent.verifier import AcceptAll, Verifier, verifier_label
+from agentic_research.guardrails import scan_result
 from agentic_research.tools.base import ErrorClass, ToolContext, ToolResult
 from agentic_research.tools.executor import ToolExecutor
 from agentic_research.trace.schema import (
@@ -135,6 +144,11 @@ ANSWER_REJECTED = "answer_rejected"
 LATE_RESULT_IGNORED = "late_result_ignored"
 #: Step event: an evidence tool returned spans the policy was not shown in full.
 EVIDENCE_DROPPED_TRUNCATED = "evidence_dropped_truncated"
+#: Step event: the injection detector flagged instruction-like text in a tool result.
+INJECTION_FLAGGED = "injection_flagged"
+#: At most this many flags are listed on one ``injection_flagged`` event (``count``
+#: always has the total).
+MAX_TRACED_FLAGS = 16
 #: Step event and failure reason: a result under an evidence tool's name does not
 #: fit that tool's output model.
 EVIDENCE_UNREADABLE = "evidence_unreadable"
@@ -434,6 +448,16 @@ class AgentLoop:
         counters.tool_attempts += len(execution.attempts)
         counters.backoff_s += execution.total_backoff_s
         record, observation = self._record(state, action, result=execution.result)
+        flags = scan_result(execution.result)
+        if flags:
+            rec.step_event(
+                INJECTION_FLAGGED,
+                at=None,
+                tool=action.tool,
+                count=len(flags),
+                patterns=sorted({f.pattern for f in flags}),
+                flags=[f.model_dump() for f in flags[:MAX_TRACED_FLAGS]],
+            )
         try:
             spans, dropped = step_evidence(record, observation)
         except ValueError:  # pydantic's ValidationError included

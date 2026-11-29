@@ -30,3 +30,16 @@ Results are reproducible and safe to run anywhere. The pattern-based
 injection detector will have misses. Its role is measurement
 (`followed_injection` rate on injection tasks) and defense in depth, not a
 guarantee. The docs state this limitation.
+
+## Implementation note (2026-11-29)
+`agentic_research.guardrails` implements the envelope and the detector. The
+envelope is `<untrusted_data step="N">` ... `</untrusted_data>` around every
+tool observation the LLM policy sends; it carries only the step index, and
+envelope-looking tags inside the content are escaped (`&lt;`), so content
+cannot close it. The detector has six named, case-insensitive patterns
+(`ignore_instructions`, `role_reassignment`, `prompt_exfiltration`,
+`role_marker`, `tool_directive`, `answer_directive`) with bounded
+repetition. The loop records matches as `injection_flagged` step events and
+the evidence store keeps the pattern names on flagged spans. Flags never
+change a run. Known misses: zero-width characters, homoglyphs, other
+languages, encoded text, and instructions split across fields or passages.

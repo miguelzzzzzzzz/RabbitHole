@@ -10,6 +10,11 @@ call and turns the reply into one action:
   message plus a ``tool`` message with id ``call_<step>``; in ``json`` format
   the action is the JSON envelope and the observation a user message.
   Guardrail and verifier feedback are sent the same way.
+- Tool observations (``source == "tool"``, elided summaries included) are
+  wrapped in the untrusted-data envelope (`agentic_research.guardrails`,
+  ADR-0007) and both system prompts end with `UNTRUSTED_DATA_RULE`;
+  guardrail and verifier feedback is the loop's own fixed text and is sent
+  unwrapped.
 - ``native`` replies: a leaked think block (non-empty ``reasoning_content``
   or a non-empty/unclosed leading ``<think>``) is rejected; exactly one tool
   call becomes a `ToolCall` (its arguments must be a JSON object; the tool
@@ -48,6 +53,7 @@ from agentic_research.agent.policy import (
     is_reason_code,
 )
 from agentic_research.agent.state import Observation, RunState
+from agentic_research.guardrails import UNTRUSTED_DATA_RULE, wrap_untrusted
 from agentic_research.providers.errors import (
     LocalServerUnavailableError,
     ProviderError,
@@ -87,7 +93,7 @@ NATIVE_SYSTEM_PROMPT: Final = (
     "You are a research agent. Answer the user's question. Use the provided "
     "tools when they help, one tool call at a time, and read each tool result "
     "before deciding what to do next. When you can answer, reply with the "
-    "answer as plain text and no tool call."
+    "answer as plain text and no tool call.\n" + UNTRUSTED_DATA_RULE
 )
 
 JSON_SYSTEM_PROMPT: Final = (
@@ -99,10 +105,19 @@ JSON_SYSTEM_PROMPT: Final = (
     '{"action":"tool_call","tool":"<name>","arguments":{...}}\n'
     "or, when you can answer,\n"
     '{"action":"final_answer","answer":"..."}\n'
-    "Tools (OpenAI function schemas):\n"
+    + UNTRUSTED_DATA_RULE
+    + "\nTools (OpenAI function schemas):\n"
 )
 
 OBSERVATION_PREFIX: Final = "Observation: "
+
+
+def _render(observation: Observation) -> str:
+    """An observation as the model sees it: tool output inside the untrusted-data
+    envelope; the loop's own guardrail and verifier text as is."""
+    if observation.source == "tool":
+        return wrap_untrusted(observation.text, observation.step)
+    return observation.text
 
 
 def _compact(value: object) -> str:
@@ -206,7 +221,7 @@ class LLMPolicy:
                     name=action.tool, arguments=action.args, arguments_raw=_compact(action.args)
                 ),
             )
-            text = observation.text if observation is not None else "(no result)"
+            text = _render(observation) if observation is not None else "(no result)"
             return [
                 ChatMessage(role="assistant", tool_calls=(call,)),
                 ChatMessage(role="tool", tool_call_id=call_id, content=text),
@@ -221,7 +236,7 @@ class LLMPolicy:
             content = _compact({"action": "final_answer", "answer": action.answer})
         out = [ChatMessage(role="assistant", content=content)]
         if observation is not None:
-            out.append(ChatMessage(role="user", content=OBSERVATION_PREFIX + observation.text))
+            out.append(ChatMessage(role="user", content=OBSERVATION_PREFIX + _render(observation)))
         return out
 
     def _model_label(self) -> str:
