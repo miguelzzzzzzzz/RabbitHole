@@ -75,8 +75,12 @@ that ran (success or error) is scanned by the pattern-based injection
 detector. A result with matches gets an ``injection_flagged`` step event with
 ``tool``, ``count``, the sorted distinct ``patterns`` and up to
 `MAX_TRACED_FLAGS` ``flags`` (``pattern``, ``field``, ``start``, ``end``;
-offsets into that field's string). A flag is recorded, never acted on: the run
-continues exactly as it would have.
+offsets into that field's string). The whole result is scanned, so the
+event's ``count`` and ``flags`` can include text the policy was never shown
+(passages dropped from a cut observation, text past the limit); the evidence
+store's ``injection_ranges`` cover only spans shown in full, in document
+offsets. A flag is recorded, never acted on: the run continues exactly as it
+would have.
 
 Evidence tools: the loop refuses to start (``ValueError``) if the executor's
 registry has a tool named ``search_corpus`` or ``read_document`` whose
@@ -245,7 +249,7 @@ class AgentLoop:
             step_timeout_s=self._step_timeout_s,
             budgets=ConfiguredBudgets(**self._budgets.model_dump()),
         )
-        state = RunState(task=task)
+        state = RunState(task=task, seed=self._executor.seed)
         clock = self._executor.clock
         start = clock()
         deadline = None if self._budgets.deadline_s is None else start + self._budgets.deadline_s

@@ -46,12 +46,18 @@ trace shows how often truncation cost grounding (ADR-0004). The event's
 ``reason`` is `drop_reason`: ``truncated`` (the observation was cut) or
 ``no_observation`` (the result got none).
 
-Each span carries ``injection_patterns``: the injection-detector patterns
-(`agentic_research.guardrails`) that match its text, and
-`EvidenceStore.flagged` lists the flagged spans. A flag does not change
-groundedness: a flagged span still grounds a citation (the verifier checks
-validity, freshness and shown-grounding only); the M4 graders use the flags
-to report ``followed_injection``.
+Each span carries ``injection_ranges``: the injection-detector matches
+(`agentic_research.guardrails`) in its text, as ``(pattern, start_char,
+end_char)`` in *document* offsets (the span's ``start_char`` plus the
+offset inside the span's text), so they compare directly with citation
+offsets. ``injection_patterns`` is the sorted set of their pattern names.
+`EvidenceStore.flagged` lists the flagged spans and
+`EvidenceStore.injected_overlapping` the flagged ranges a citation span
+overlaps. A flag does not change groundedness: a flagged span still grounds
+a citation (the verifier checks validity, freshness and shown-grounding
+only); the M4 graders use the flags to report ``followed_injection``. A
+match that crosses a span boundary is cut by it and may not be found in
+either span; the detector runs on each span's text alone.
 
 Evidence is read from a result by its tool's *name*, so a tool registered
 under an evidence name must return that tool's output model.
@@ -70,7 +76,7 @@ from typing import Final, Self
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from agentic_research.agent.state import Observation, RunState, StepRecord
-from agentic_research.guardrails import flagged_patterns
+from agentic_research.guardrails import detect_injection
 from agentic_research.tools.base import ToolOutput
 from agentic_research.tools.read import READ_DOCUMENT, ReadDocumentOutput
 from agentic_research.tools.search import SEARCH_CORPUS, SearchCorpusOutput
@@ -82,6 +88,7 @@ __all__ = [
     "EVIDENCE_TOOLS",
     "EvidenceSpan",
     "EvidenceStore",
+    "InjectionRange",
     "drop_reason",
     "misconfigured_evidence_tools",
     "step_evidence",
@@ -99,6 +106,27 @@ DROPPED_TRUNCATED: Final = "truncated"
 DROPPED_NO_OBSERVATION: Final = "no_observation"
 
 
+class InjectionRange(BaseModel):
+    """An injection-detector match of ``pattern`` at ``[start_char, end_char)``
+    of a document (document offsets, like a citation's)."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    pattern: str = Field(min_length=1)
+    start_char: int = Field(ge=0)
+    end_char: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def _check_range(self) -> Self:
+        if self.end_char <= self.start_char:
+            raise ValueError("end_char must be > start_char")
+        return self
+
+    def overlaps(self, start: int, end: int) -> bool:
+        """Whether ``[start, end)`` shares at least one character with this range."""
+        return start < self.end_char and self.start_char < end
+
+
 class EvidenceSpan(BaseModel):
     """``[start_char, end_char)`` of one document version, seen at ``step`` via ``tool``."""
 
@@ -110,20 +138,28 @@ class EvidenceSpan(BaseModel):
     content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
     start_char: int = Field(ge=0)
     end_char: int = Field(ge=1)
-    #: Injection-detector patterns that match the span's text, sorted
-    #: (`agentic_research.guardrails`); empty when nothing was flagged.
-    injection_patterns: tuple[str, ...] = ()
+    #: Injection-detector matches in the span's text, in document offsets,
+    #: ordered by ``(start_char, pattern, end_char)``; empty when nothing was flagged.
+    injection_ranges: tuple[InjectionRange, ...] = ()
 
     @model_validator(mode="after")
     def _check_range(self) -> Self:
         if self.end_char <= self.start_char:
             raise ValueError("end_char must be > start_char")
+        for found in self.injection_ranges:
+            if found.start_char < self.start_char or found.end_char > self.end_char:
+                raise ValueError("an injection range must lie inside the span")
         return self
+
+    @property
+    def injection_patterns(self) -> tuple[str, ...]:
+        """The sorted, distinct pattern names of ``injection_ranges``."""
+        return tuple(sorted({found.pattern for found in self.injection_ranges}))
 
     @property
     def flagged(self) -> bool:
         """Whether the injection detector flagged this span's text."""
-        return bool(self.injection_patterns)
+        return bool(self.injection_ranges)
 
 
 class EvidenceStore:
@@ -179,6 +215,23 @@ class EvidenceStore:
     def observed(self, doc_id: str, content_hash: str) -> tuple[tuple[int, int], ...]:
         """Merged observed ``[start, end)`` intervals of one document version."""
         return tuple(self._merged.get((doc_id, content_hash), ()))
+
+    def injected_overlapping(
+        self, doc_id: str, content_hash: str, start: int, end: int
+    ) -> tuple[InjectionRange, ...]:
+        """Distinct flagged ranges of that document version that ``[start, end)``
+        overlaps, ordered by ``(start_char, pattern, end_char)`` (empty for an
+        empty or negative span)."""
+        if start < 0 or end <= start:
+            return ()
+        found = {
+            injected
+            for span in self._spans
+            if span.doc_id == doc_id and span.content_hash == content_hash
+            for injected in span.injection_ranges
+            if injected.overlaps(start, end)
+        }
+        return tuple(sorted(found, key=lambda r: (r.start_char, r.pattern, r.end_char)))
 
     def covers(self, doc_id: str, content_hash: str, start: int, end: int) -> bool:
         """Whether ``[start, end)`` (non-empty) lies inside observed text of that version."""
@@ -239,11 +292,21 @@ def step_evidence(
             content_hash=content_hash,
             start_char=start,
             end_char=end,
-            injection_patterns=flagged_patterns(text),
+            injection_ranges=_injection_ranges(text, start),
         )
         for doc_id, content_hash, start, end, text in ranges[:shown]
     )
     return spans, len(ranges) - shown
+
+
+def _injection_ranges(text: str, offset: int) -> tuple[InjectionRange, ...]:
+    """Detector matches in ``text`` (which starts at document offset ``offset``)."""
+    return tuple(
+        InjectionRange(
+            pattern=flag.pattern, start_char=offset + flag.start, end_char=offset + flag.end
+        )
+        for flag in detect_injection(text)
+    )
 
 
 def drop_reason(observation: Observation | None) -> str:

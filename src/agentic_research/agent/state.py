@@ -260,6 +260,10 @@ class RunState(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     task: Task
+    #: The run's seed: the executor's retry-jitter seed (recorded on the trace's
+    #: ``run_config``), also used for the untrusted-data envelope ids, so a
+    #: rerun with the same seed sends the same prompts.
+    seed: int = 0
     plan: list[str] = Field(default_factory=list)
     messages: list[ChatMessage] = Field(default_factory=list)
     steps: list[StepRecord] = Field(default_factory=list)

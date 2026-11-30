@@ -154,20 +154,39 @@ def test_live_fetch_is_off_by_default() -> None:
     assert LiveFetchPolicy() == LiveFetchPolicy.from_env({})
     assert not LiveFetchPolicy().enabled
     # An allowlisted host is still refused while live fetch is off.
-    assert not LiveFetchPolicy(enabled=False, allowlist=frozenset({LIVE_HOST})).allows(LIVE_HOST)
+    off = LiveFetchPolicy(enabled=False, allowlist=frozenset({LIVE_HOST}))
+    assert not off.allows(LIVE_HOST, 443) and not off.allows_host(LIVE_HOST)
 
 
 @pytest.mark.parametrize("flag", ["true", "TRUE", " 1 ", "yes", "on"])
 def test_live_fetch_flag_on(flag: str) -> None:
     policy = LiveFetchPolicy.from_env(
-        {"ARP_ALLOW_LIVE_FETCH": flag, "ARP_FETCH_ALLOWLIST": " Docs.Example.NET. ,, b.example "}
+        {
+            "ARP_ALLOW_LIVE_FETCH": flag,
+            "ARP_FETCH_ALLOWLIST": " Docs.Example.NET. ,, b.example , C.example.:8080 ",
+        }
     )
     assert policy.enabled
-    assert policy.allowlist == frozenset({LIVE_HOST, "b.example"})
-    assert policy.allows(LIVE_HOST)
+    assert policy.allowlist == frozenset({LIVE_HOST, "b.example", "c.example:8080"})
+    assert policy.allows(LIVE_HOST, 443) and policy.allows(LIVE_HOST, 80)
     # Exact host names: no subdomains, no parents.
-    assert not policy.allows("www.docs.example.net")
-    assert not policy.allows("example.net")
+    assert not policy.allows_host("www.docs.example.net")
+    assert not policy.allows_host("example.net")
+    assert not policy.allows("example.net", 443)
+
+
+def test_a_bare_host_allows_only_ports_80_and_443() -> None:
+    # Chad's MINOR on 04fb0c8: other ports only when the entry names them.
+    policy = LiveFetchPolicy(
+        enabled=True, allowlist=frozenset({"a.example", "b.example:8443", "c.example:443"})
+    )
+    assert policy.allows("a.example", 80) and policy.allows("a.example", 443)
+    for port in (22, 8080, 8443, 6379):
+        assert not policy.allows("a.example", port)
+    assert policy.allows("b.example", 8443)
+    assert not policy.allows("b.example", 443) and not policy.allows("b.example", 80)
+    assert policy.allows("c.example", 443) and not policy.allows("c.example", 80)
+    assert all(policy.allows_host(h) for h in ("a.example", "b.example", "c.example"))
 
 
 @pytest.mark.parametrize("flag", ["", "false", "0", "no", "off", " False "])
@@ -178,9 +197,23 @@ def test_live_fetch_flag_off(flag: str) -> None:
 def test_live_fetch_config_errors_are_not_guessed() -> None:
     with pytest.raises(ValueError, match="ARP_ALLOW_LIVE_FETCH must be true or false"):
         LiveFetchPolicy.from_env({"ARP_ALLOW_LIVE_FETCH": "maybe"})
-    for entry in ("*.example.org", "https://example.org", "exa mple.org", "a/b"):
-        with pytest.raises(ValueError, match="is not a host name"):
+    bad = (
+        "*.example.org", "https://example.org", "exa mple.org", "a/b", "a.example:",
+        "a.example:0", "a.example:65536", "a.example:080", "a.example:80:80",
+        "a.example:http", "a.example:\u0668\u0660", ":443",
+    )  # fmt: skip
+    for entry in bad:
+        with pytest.raises(
+            ValueError, match=r"ARP_FETCH_ALLOWLIST: .* is not a host name or host:port"
+        ):
             LiveFetchPolicy.from_env({"ARP_FETCH_ALLOWLIST": f"ok.example,{entry}"})
+    # The policy checks its entries however it is built.
+    for entry in ("Docs.Example.net", "a.example:0", "a.example."):
+        with pytest.raises(ValueError, match="is not a host name or host:port"):
+            LiveFetchPolicy(enabled=True, allowlist=frozenset({entry}))
+    assert LiveFetchPolicy.from_env({"ARP_FETCH_ALLOWLIST": "a.example:65535"}).allowlist == {
+        "a.example:65535"
+    }
 
 
 # --- HTML to text -----------------------------------------------------------------------
@@ -468,9 +501,22 @@ def socket_attempts(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
             "ftp://docs.example.net/",
             "invalid_url",
         ),
+        (
+            LiveFetchPolicy(enabled=True, allowlist=frozenset({LIVE_HOST})),
+            f"https://{LIVE_HOST}:8443/page",
+            "port_not_allowed",
+        ),
+        (
+            LiveFetchPolicy(enabled=True, allowlist=frozenset({f"{LIVE_HOST}:8443"})),
+            LIVE_URL,
+            "port_not_allowed",
+        ),
     ],
-    ids=["fixture", "off", "off-but-listed", "not-listed", "empty-allowlist", "bad-scheme"],
-)
+    ids=[
+        "fixture", "off", "off-but-listed", "not-listed", "empty-allowlist", "bad-scheme",
+        "unlisted-port", "default-port-not-listed",
+    ],
+)  # fmt: skip
 async def test_no_socket_is_opened_without_opt_in_and_an_allowlisted_host(
     socket_attempts: list[str], live: LiveFetchPolicy, url: str, reason: str | None
 ) -> None:
@@ -492,7 +538,58 @@ async def test_the_recorder_sees_a_live_fetch_attempt(socket_attempts: list[str]
     assert len(execution.attempts) == 2  # one retry for a transient failure
 
 
+async def test_port_refusals_say_which_port(socket_attempts: list[str]) -> None:
+    tool = _fixture_tool(live=LiveFetchPolicy(enabled=True, allowlist=frozenset({LIVE_HOST})))
+    error = await _error(tool, {"url": f"http://{LIVE_HOST}:6379/"})
+    assert error == (
+        "invalid_args",
+        "port_not_allowed",
+        f"port 6379 of host {LIVE_HOST!r} is not in the fetch allowlist",
+    )
+    assert socket_attempts == []
+
+
+async def test_live_fetch_ignores_proxy_settings_in_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Chad's MINOR on 04fb0c8: the client must not pick up HTTP(S)_PROXY (or other
+    # environment settings), so the allowlisted host is the one contacted.
+    looked_up: list[str] = []
+
+    def record(host: Any, *args: Any, **kwargs: Any) -> Any:
+        looked_up.append(host.decode() if isinstance(host, bytes) else str(host))
+        raise OSError("blocked getaddrinfo in test")
+
+    monkeypatch.setattr(socket, "getaddrinfo", record)
+    for name in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy"):
+        monkeypatch.setenv(name, "http://proxy.invalid:3128")
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+
+    # Control: a client that trusts the environment would contact the proxy.
+    with pytest.raises(httpx.TransportError):
+        async with httpx.AsyncClient(trust_env=True) as client:
+            await client.get(LIVE_URL)
+    assert looked_up == ["proxy.invalid"]
+
+    looked_up.clear()
+    tool = _fixture_tool(live=LiveFetchPolicy(enabled=True, allowlist=frozenset({LIVE_HOST})))
+    execution = await _execute(tool, {"url": LIVE_URL})
+    assert execution.result.error is not None
+    assert execution.result.error.reason == "fetch_failed"
+    assert looked_up and set(looked_up) == {LIVE_HOST}
+
+
 # --- live fetch (mock transport, no socket) ---------------------------------------------
+
+
+async def test_a_listed_port_is_fetched() -> None:
+    server = _Server(_html("<p>On another port.</p>"))
+    url = f"https://{LIVE_HOST}:8443/page"
+    output = await _ok(server.tool(allow=f"{LIVE_HOST}:8443"), {"url": url})
+    assert (output.url, output.text) == (url, "On another port.")
+    (request,) = server.requests
+    assert request.url.port == 8443
 
 
 async def test_live_html_page() -> None:

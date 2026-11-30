@@ -11,11 +11,16 @@ Where pages come from:
   A URL in the map is always served from it, so runs and tests are
   reproducible.
 * **Live HTTP (opt-in).** Only when `LiveFetchPolicy.enabled` (environment:
-  ``ARP_ALLOW_LIVE_FETCH=true``) *and* the URL's host is in the allowlist
-  (``ARP_FETCH_ALLOWLIST``, exact host names, no wildcards). Otherwise a URL
-  outside the fixture map is refused before any network call
-  (``invalid_args/unknown_url`` with live fetch off,
-  ``invalid_args/host_not_allowed`` with it on). Redirects are not followed
+  ``ARP_ALLOW_LIVE_FETCH=true``) *and* the URL's host and port are in the
+  allowlist (``ARP_FETCH_ALLOWLIST``, exact host names, no wildcards). A
+  bare ``host`` entry allows ports 80 and 443 only; ``host:8080`` allows
+  exactly that port. Otherwise a URL outside the fixture map is refused
+  before any network call (``invalid_args/unknown_url`` with live fetch
+  off, ``invalid_args/host_not_allowed`` or ``invalid_args/port_not_allowed``
+  with it on). The HTTP client ignores proxy and certificate settings from
+  the environment (``trust_env=False``: no ``HTTP(S)_PROXY``, ``NO_PROXY``,
+  ``SSL_CERT_FILE`` or ``.netrc``), so a live fetch goes straight to the
+  allowlisted host with default TLS verification. Redirects are not followed
   (``permanent/redirect_not_followed``), so a redirect cannot leave the
   allowlist; bodies over `MAX_LIVE_BYTES` and content types other than HTML
   or plain text are refused. A live page is fetched once per tool instance
@@ -65,6 +70,7 @@ from agentic_research.tools.base import (
 
 __all__ = [
     "ALLOWLIST_ENV",
+    "DEFAULT_PORTS",
     "FETCH_URL",
     "LIVE_FETCH_ENV",
     "MAX_FETCH_CHARS",
@@ -92,6 +98,8 @@ MAX_TITLE_CHARS: Final = 200
 
 LIVE_FETCH_ENV: Final = "ARP_ALLOW_LIVE_FETCH"
 ALLOWLIST_ENV: Final = "ARP_FETCH_ALLOWLIST"
+#: Ports a bare host entry in the allowlist allows.
+DEFAULT_PORTS: Final = frozenset({80, 443})
 
 #: Name of the index file `load_fixture_pages` reads.
 FIXTURE_INDEX: Final = "pages.json"
@@ -158,27 +166,58 @@ def host_of(normalized_url: str) -> str:
     return urlsplit(normalized_url).hostname or ""
 
 
+def port_of(normalized_url: str) -> int:
+    """The port a URL returned by `normalize_url` connects to (80/443 by default)."""
+    parts = urlsplit(normalized_url)
+    return parts.port or (443 if parts.scheme == "https" else 80)
+
+
+def _check_entry(entry: str) -> str:
+    """An allowlist entry (``host`` or ``host:port``) as is; `ValueError` if malformed."""
+    host, sep, port = entry.partition(":")
+    valid_port = port.isascii() and port.isdigit() and str(int(port)) == port
+    if not _HOST_PATTERN.fullmatch(host) or (sep and not (valid_port and 1 <= int(port) <= 65535)):
+        raise ValueError(f"allowlist entry {entry!r} is not a host name or host:port")
+    return entry
+
+
 @dataclass(frozen=True)
 class LiveFetchPolicy:
-    """Whether ``fetch_url`` may use the network, and for which hosts.
+    """Whether ``fetch_url`` may use the network, and for which hosts and ports.
 
-    Off by default. ``allowlist`` holds exact, lowercased host names; a host
-    is allowed only if it is listed (``example.org`` does not allow
-    ``www.example.org``).
+    Off by default. ``allowlist`` holds exact, lowercased entries: a bare
+    host name allows that host on ports 80 and 443 (`DEFAULT_PORTS`);
+    ``host:port`` allows that host on that port only. A host is allowed
+    only if it is listed (``example.org`` does not allow ``www.example.org``).
+    Malformed entries raise `ValueError`.
     """
 
     enabled: bool = False
     allowlist: frozenset[str] = field(default_factory=frozenset)
 
-    def allows(self, host: str) -> bool:
-        return self.enabled and host in self.allowlist
+    def __post_init__(self) -> None:
+        for entry in self.allowlist:
+            _check_entry(entry)
+
+    def allows_host(self, host: str) -> bool:
+        """Whether live fetch is on and some entry names ``host`` (any port)."""
+        return self.enabled and any(e.partition(":")[0] == host for e in self.allowlist)
+
+    def allows(self, host: str, port: int) -> bool:
+        """Whether live fetch is on and ``host`` may be fetched on ``port``."""
+        if not self.enabled:
+            return False
+        if f"{host}:{port}" in self.allowlist:
+            return True
+        return host in self.allowlist and port in DEFAULT_PORTS
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> Self:
         """Read ``ARP_ALLOW_LIVE_FETCH`` and ``ARP_FETCH_ALLOWLIST``.
 
         Raises `ValueError` for a flag that is not a clear yes/no or an
-        allowlist entry that is not a host name, rather than guessing.
+        allowlist entry that is not ``host`` or ``host:port``, rather than
+        guessing.
         """
         flag = environ.get(LIVE_FETCH_ENV, "").strip().lower()
         if flag in _TRUE:
@@ -187,15 +226,18 @@ class LiveFetchPolicy:
             enabled = False
         else:
             raise ValueError(f"{LIVE_FETCH_ENV} must be true or false, got {flag!r}")
-        hosts: set[str] = set()
-        for entry in environ.get(ALLOWLIST_ENV, "").split(","):
-            host = entry.strip().lower().rstrip(".")
-            if not host:
+        entries: set[str] = set()
+        for raw in environ.get(ALLOWLIST_ENV, "").split(","):
+            entry = raw.strip().lower()
+            host, sep, port = entry.partition(":")
+            entry = host.rstrip(".") + sep + port
+            if not entry:
                 continue
-            if not _HOST_PATTERN.fullmatch(host):
-                raise ValueError(f"{ALLOWLIST_ENV} entry {entry.strip()!r} is not a host name")
-            hosts.add(host)
-        return cls(enabled=enabled, allowlist=frozenset(hosts))
+            try:
+                entries.add(_check_entry(entry))
+            except ValueError as exc:
+                raise ValueError(f"{ALLOWLIST_ENV}: {exc}") from None
+        return cls(enabled=enabled, allowlist=frozenset(entries))
 
 
 # --- HTML to text ---------------------------------------------------------------------
@@ -450,11 +492,17 @@ class FetchUrlTool:
                 "unknown_url",
                 f"no page for {_short(url)}; live fetch is off, so only known pages can be fetched",
             )
-        elif not self._live.allows(host_of(url)):
+        elif not self._live.allows_host(host_of(url)):
             raise _failure(
                 ErrorClass.INVALID_ARGS,
                 "host_not_allowed",
                 f"host {host_of(url)!r} is not in the fetch allowlist",
+            )
+        elif not self._live.allows(host_of(url), port_of(url)):
+            raise _failure(
+                ErrorClass.INVALID_ARGS,
+                "port_not_allowed",
+                f"port {port_of(url)} of host {host_of(url)!r} is not in the fetch allowlist",
             )
         else:
             result = ("live", await self._fetch_live(url))
@@ -471,6 +519,7 @@ class FetchUrlTool:
                 httpx.AsyncClient(
                     transport=self._transport,
                     follow_redirects=False,
+                    trust_env=False,
                     timeout=httpx.Timeout(self.timeout_s),
                     headers=headers,
                 ) as client,

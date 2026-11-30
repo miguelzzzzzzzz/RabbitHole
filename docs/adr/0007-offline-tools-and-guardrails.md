@@ -43,3 +43,37 @@ repetition. The loop records matches as `injection_flagged` step events and
 the evidence store keeps the pattern names on flagged spans. Flags never
 change a run. Known misses: zero-width characters, homoglyphs, other
 languages, encoded text, and instructions split across fields or passages.
+
+## Implementation note (2026-11-30, guardrail hardening)
+Chad's spot-check of `3304e1e` found that a closing tag with a zero-width
+character or fullwidth `＜` slipped past the escaping regex, and that flags
+were stored without document offsets. Changes:
+
+- The envelope now carries an id in both tags:
+  `<untrusted_data id="<16 hex>" step="N">` ... `</untrusted_data id="<16 hex>">`.
+  The id is SHA-256 of a fixed domain string, the run seed
+  (`RunState.seed`, the executor's seed recorded on the trace's
+  `run_config`) and the step, so reruns with the same seed send identical
+  prompts (Bogart). `UNTRUSTED_DATA_RULE` says a block ends only at a
+  closing tag with the same id. The id is not a secret (anyone with the
+  seed can compute it); escaping is what keeps content inside.
+- Escaping covers `<` and its NFKC look-alikes (`U+FF1C`, `U+FE64`) when the
+  tag name follows after skipping whitespace and Unicode `Cf` characters and
+  folding fullwidth letters; an opener followed by more than 32 such
+  characters is escaped anyway (fail closed). Homoglyphs from other scripts
+  are still not caught.
+- Escaping is applied only to the prompt. Observations, traces and every
+  offset keep the stored text, so escaping shifts prompt text against
+  offsets: a quote that spans an escaped `<` and is copied from the prompt
+  fails the exact quote check (`invalid_citation`), i.e. fails closed.
+- Evidence spans store `injection_ranges` (pattern, `start_char`,
+  `end_char`) in document offsets (passage or slice `start_char` plus the
+  offset in its text); `EvidenceStore.injected_overlapping` lists the
+  ranges a citation overlaps, for the M4 graders. The `injection_flagged`
+  event still scans the whole result, so its `count` can include text the
+  policy never saw.
+- `fetch_url` (Chad's spot-check of `04fb0c8`): the httpx client is built
+  with `trust_env=False` (no proxy, `NO_PROXY`, CA-bundle or `.netrc`
+  settings from the environment), and a bare allowlist host allows only
+  ports 80 and 443; `host:port` entries allow exactly that port
+  (`invalid_args/port_not_allowed` otherwise, before any socket).

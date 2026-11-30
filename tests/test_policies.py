@@ -23,6 +23,7 @@ from agentic_research.agent import (
     Verdict,
 )
 from agentic_research.agent.policy import ProviderCallInfo, is_reason_code
+from agentic_research.guardrails import wrap_untrusted
 from agentic_research.policies import LLMPolicy, OraclePolicy, charged_tokens
 from agentic_research.policies.llm import JSON_SYSTEM_PROMPT, NATIVE_SYSTEM_PROMPT
 from agentic_research.providers import (
@@ -219,9 +220,8 @@ async def test_two_step_script_runs_to_success_in_native_format() -> None:
     assert call.function.arguments == {"expression": "6*7"}
     assert call.function.arguments_raw == '{"expression":"6*7"}'
     assert tool.tool_call_id == "call_0"
-    assert tool.content == (
-        '<untrusted_data step="0">\ncalculator ok: {"value":42}\n</untrusted_data>'
-    )
+    assert tool.content == wrap_untrusted('calculator ok: {"value":42}', 0, seed=0)
+    assert tool.content.startswith('<untrusted_data id="')
 
 
 async def test_json_format_end_to_end() -> None:
@@ -249,8 +249,8 @@ async def test_json_format_end_to_end() -> None:
         "arguments": {"expression": "6*7"},
         "tool": "calculator",
     }
-    assert second.messages[3].content == (
-        'Observation: <untrusted_data step="0">\ncalculator ok: {"value":42}\n</untrusted_data>'
+    assert second.messages[3].content == "Observation: " + wrap_untrusted(
+        'calculator ok: {"value":42}', 0, seed=0
     )
 
 
@@ -509,9 +509,9 @@ async def test_old_observations_are_sent_as_their_summaries() -> None:
     assert state.terminal_label == "succeeded"
     tool_texts = [m.content for m in provider.requests[3].messages if m.role == "tool"]
     assert tool_texts == [
-        f'<untrusted_data step="0">\n{state.observations[0].summary}\n</untrusted_data>',
-        f'<untrusted_data step="1">\n{state.observations[1].summary}\n</untrusted_data>',
-        '<untrusted_data step="2">\ncalculator ok: {"value":3}\n</untrusted_data>',
+        wrap_untrusted(state.observations[0].summary, 0),
+        wrap_untrusted(state.observations[1].summary, 1),
+        wrap_untrusted('calculator ok: {"value":3}', 2),
     ]
     assert state.observations[0].elided and state.observations[1].elided
 

@@ -296,7 +296,9 @@ Scope
     (http/https, no user info); fixture pages win over live; with live fetch
     off an unknown URL is `invalid_args/unknown_url`, a non-allowlisted host
     `invalid_args/host_not_allowed`, both before any socket; redirects are
-    not followed. Fetched pages are observations but not citation evidence
+    not followed. Hardened 2026-11-30 (Chad's spot-check of `04fb0c8`):
+    `trust_env=False`, and a bare host allows ports 80/443 only (`host:port`
+    entries name others; `invalid_args/port_not_allowed`). Fetched pages are observations but not citation evidence
     (the verifier knows corpus documents only); how a fetch task's answer
     is cited is decided with the `fetch` task category (M4) at the latest.
   - `final_answer(answer, claims[{text, citations[{doc_id, start, end, quote, content_hash?}]}])`
@@ -353,6 +355,16 @@ Scope
     unchanged and a flagged span still grounds a citation. Injection fixture
     page: `tests/fixtures/pages/hale-ferry-timetable.html`. Per-task tool
     and URL allowlists are the next guardrail slice.
+  - Hardened 2026-11-30 (Chad's spot-check of `3304e1e`): both envelope
+    tags carry `id` = SHA-256(domain, run seed, step)[:16] (deterministic
+    for reruns; `UNTRUSTED_DATA_RULE` says only the matching id closes);
+    escaping also catches `<`/`＜`/`﹤` with `Cf` characters or fullwidth
+    letters before or inside the tag name (fail closed past 32 skipped
+    characters). Escaping is prompt-only: offsets index stored text, so a
+    quote spanning an escaped `<` copied from the prompt fails closed.
+    `EvidenceSpan.injection_ranges` holds flags in document offsets and
+    `EvidenceStore.injected_overlapping` gives the ranges a citation
+    overlaps; `injection_flagged` counts can include unseen text.
 
 Deliverables
 - `src/agentic_research/{tools/search.py,tools/read.py,tools/fetch.py,tools/answer.py,citations.py,guardrails.py,backends/}`

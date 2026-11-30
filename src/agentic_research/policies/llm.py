@@ -12,7 +12,8 @@ call and turns the reply into one action:
   Guardrail and verifier feedback are sent the same way.
 - Tool observations (``source == "tool"``, elided summaries included) are
   wrapped in the untrusted-data envelope (`agentic_research.guardrails`,
-  ADR-0007) and both system prompts end with `UNTRUSTED_DATA_RULE`;
+  ADR-0007; its ids come from ``RunState.seed`` and the step, so reruns
+  send identical prompts) and both system prompts end with `UNTRUSTED_DATA_RULE`;
   guardrail and verifier feedback is the loop's own fixed text and is sent
   unwrapped.
 - ``native`` replies: a leaked think block (non-empty ``reasoning_content``
@@ -112,11 +113,12 @@ JSON_SYSTEM_PROMPT: Final = (
 OBSERVATION_PREFIX: Final = "Observation: "
 
 
-def _render(observation: Observation) -> str:
+def _render(observation: Observation, seed: int) -> str:
     """An observation as the model sees it: tool output inside the untrusted-data
-    envelope; the loop's own guardrail and verifier text as is."""
+    envelope (ids from the run's ``seed``); the loop's own guardrail and
+    verifier text as is."""
     if observation.source == "tool":
-        return wrap_untrusted(observation.text, observation.step)
+        return wrap_untrusted(observation.text, observation.step, seed=seed)
     return observation.text
 
 
@@ -205,11 +207,17 @@ class LLMPolicy:
         ]
         observed = {o.step: o for o in state.observations}
         for step in state.steps:
-            messages.extend(self._step_messages(step.index, step.action, observed.get(step.index)))
+            messages.extend(
+                self._step_messages(step.index, step.action, observed.get(step.index), state.seed)
+            )
         return tuple(messages)
 
     def _step_messages(
-        self, index: int, action: ToolCall | FinalAnswer | GiveUp, observation: Observation | None
+        self,
+        index: int,
+        action: ToolCall | FinalAnswer | GiveUp,
+        observation: Observation | None,
+        seed: int,
     ) -> list[ChatMessage]:
         if isinstance(action, GiveUp):  # ends the run; never followed by another call
             return []
@@ -221,7 +229,7 @@ class LLMPolicy:
                     name=action.tool, arguments=action.args, arguments_raw=_compact(action.args)
                 ),
             )
-            text = _render(observation) if observation is not None else "(no result)"
+            text = _render(observation, seed) if observation is not None else "(no result)"
             return [
                 ChatMessage(role="assistant", tool_calls=(call,)),
                 ChatMessage(role="tool", tool_call_id=call_id, content=text),
@@ -236,7 +244,9 @@ class LLMPolicy:
             content = _compact({"action": "final_answer", "answer": action.answer})
         out = [ChatMessage(role="assistant", content=content)]
         if observation is not None:
-            out.append(ChatMessage(role="user", content=OBSERVATION_PREFIX + _render(observation)))
+            out.append(
+                ChatMessage(role="user", content=OBSERVATION_PREFIX + _render(observation, seed))
+            )
         return out
 
     def _model_label(self) -> str:
