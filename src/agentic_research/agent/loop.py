@@ -49,8 +49,21 @@ Time: budgets and tool deadlines use the executor's clock, while policy and
 tool timeouts run on the event loop's clock via ``asyncio.timeout``. In
 production both are monotonic seconds; tests inject a fake executor clock.
 
+Per-task allowlists (`agentic_research.agent.guards.task_refusal`,
+ADR-0007): a `ToolCall` that passed the budget re-check but names a tool
+outside ``Task.allowed_tools``, or is a ``fetch_url`` call whose ``url`` no
+``Task.allowed_urls`` entry allows, is not run: it is recorded with a
+``tool_not_allowed`` / ``url_not_allowed`` guardrail (one step, no tool-call
+budget, no executor attempt) and a step event of the same name (``tool``,
+and for a URL refusal ``url``, the requested URL flattened to one line and
+cut to `MAX_TRACED_URL_CHARS`, or null when it is not a string). The run
+continues, so the policy can use an allowed tool, answer or give up; a
+policy that keeps calling outside the allowlist runs into ``max_steps``.
+The check comes before loop detection, so refused calls never count as
+having run.
+
 Loop detection (`agentic_research.agent.guards`): a `ToolCall` that passed
-the budget re-check but repeats an identical call that already ran
+the budget re-check and the task allowlists but repeats an identical call that already ran
 ``max_identical_calls`` times is not run; it is recorded with a
 ``loop_detected`` guardrail (one step, no tool-call budget). Repeating it once
 more ends the run as ``failed:loop``. ``loop_guard=None`` disables this.
@@ -106,8 +119,15 @@ from agentic_research.agent.evidence import (
     misconfigured_evidence_tools,
     step_evidence,
 )
-from agentic_research.agent.guards import LOOP, LOOP_DETECTED, LoopCheck, LoopGuard
-from agentic_research.agent.observations import ObservationShaper
+from agentic_research.agent.guards import (
+    LOOP,
+    LOOP_DETECTED,
+    URL_NOT_ALLOWED,
+    LoopCheck,
+    LoopGuard,
+    task_refusal,
+)
+from agentic_research.agent.observations import ObservationShaper, one_line
 from agentic_research.agent.policy import Decision, Policy, PolicyFailure, ProviderCallInfo
 from agentic_research.agent.state import (
     BudgetKind,
@@ -153,6 +173,8 @@ INJECTION_FLAGGED = "injection_flagged"
 #: At most this many flags are listed on one ``injection_flagged`` event (``count``
 #: always has the total).
 MAX_TRACED_FLAGS = 16
+#: Most characters of a refused ``fetch_url`` URL recorded on its ``url_not_allowed`` event.
+MAX_TRACED_URL_CHARS = 200
 #: Step event and failure reason: a result under an evidence tool's name does not
 #: fit that tool's output model.
 EVIDENCE_UNREADABLE = "evidence_unreadable"
@@ -432,6 +454,16 @@ class AgentLoop:
         if kind is not None:
             self._record(state, action)
             state.finish(RunStatus.BUDGET_EXHAUSTED, detail=kind)
+            return
+        refusal = task_refusal(state.task, action)
+        if refusal is not None:
+            self._record(state, action, guardrail=refusal)
+            if refusal.code == URL_NOT_ALLOWED:
+                url = action.args.get("url")
+                shown = one_line(url, MAX_TRACED_URL_CHARS) if isinstance(url, str) else None
+                rec.step_event(refusal.code, at=None, tool=action.tool, url=shown)
+            else:
+                rec.step_event(refusal.code, at=None, tool=action.tool)
             return
         if self._loop_guard is not None:
             check = self._loop_guard.check(state.steps, action)

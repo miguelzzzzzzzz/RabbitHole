@@ -17,12 +17,14 @@ data and the invariants that keep it consistent:
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from enum import StrEnum
 from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from agentic_research.agent.actions import Action
+from agentic_research.allowlists import normalize_tool_allowlist, normalize_url_allowlist
 from agentic_research.providers.types import ChatMessage
 from agentic_research.tools.base import ToolResult
 
@@ -138,12 +140,42 @@ class BudgetCounters(BaseModel):
 
 
 class Task(BaseModel):
-    """The question a run is trying to answer."""
+    """The question a run is trying to answer, and what the run may use for it.
+
+    ``allowed_tools`` and ``allowed_urls`` are per-task allowlists
+    (`agentic_research.allowlists`, ADR-0007); ``None`` means no per-task
+    limit. They only narrow: a tool call outside ``allowed_tools``, or a
+    ``fetch_url`` call whose URL no ``allowed_urls`` entry allows, is refused
+    by the loop before it runs (a ``tool_not_allowed`` / ``url_not_allowed``
+    guardrail), and a call that passes still meets every check of the tool
+    itself. Both are stored deduplicated and sorted; URLs in
+    `agentic_research.tools.fetch.normalize_url` form.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     question: str = Field(min_length=1)
     task_id: str | None = None
+    allowed_tools: tuple[str, ...] | None = None
+    allowed_urls: tuple[str, ...] | None = None
+
+    @field_validator("allowed_tools", mode="before")
+    @classmethod
+    def _tools(cls, value: object) -> object:
+        if value is None:
+            return None
+        if not isinstance(value, Iterable):
+            raise ValueError("allowed_tools must be a list of tool names")
+        return normalize_tool_allowlist(value)
+
+    @field_validator("allowed_urls", mode="before")
+    @classmethod
+    def _urls(cls, value: object) -> object:
+        if value is None:
+            return None
+        if not isinstance(value, Iterable):
+            raise ValueError("allowed_urls must be a list of URLs")
+        return normalize_url_allowlist(value)
 
 
 class Verdict(BaseModel):

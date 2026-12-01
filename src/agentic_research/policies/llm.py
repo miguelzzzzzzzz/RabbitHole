@@ -10,6 +10,9 @@ call and turns the reply into one action:
   message plus a ``tool`` message with id ``call_<step>``; in ``json`` format
   the action is the JSON envelope and the observation a user message.
   Guardrail and verifier feedback are sent the same way.
+- Tools offered: every registered tool, or only those in the task's
+  ``allowed_tools`` (`offered_schemas`; the default ``json`` system prompt
+  lists the same set). The loop refuses calls outside the allowlist anyway.
 - Tool observations (``source == "tool"``, elided summaries included) are
   wrapped in the untrusted-data envelope (`agentic_research.guardrails`,
   ADR-0007; its ids come from ``RunState.seed`` and the step, so reruns
@@ -42,7 +45,7 @@ are M5 work. No prompt here has been tuned against a model.
 from __future__ import annotations
 
 import json
-from typing import Final, Literal, NoReturn
+from typing import Any, Final, Literal, NoReturn
 
 from pydantic import BaseModel
 
@@ -182,27 +185,51 @@ class LLMPolicy:
         self.model = model
         self.max_tokens = max_tokens
         self._schemas = tuple(registry.openai_schemas())
+        self._custom_prompt = system_prompt is not None
         if system_prompt is None:
-            system_prompt = (
-                NATIVE_SYSTEM_PROMPT
-                if tool_format == "native"
-                else JSON_SYSTEM_PROMPT + _compact(list(self._schemas))
-            )
+            system_prompt = self._default_prompt(self._schemas)
         self.system_prompt = system_prompt
         self.parse_failures = ParseFailureCounter()
 
+    def _default_prompt(self, schemas: tuple[dict[str, Any], ...]) -> str:
+        if self.tool_format == "native":
+            return NATIVE_SYSTEM_PROMPT
+        return JSON_SYSTEM_PROMPT + _compact(list(schemas))
+
+    def offered_schemas(self, state: RunState) -> tuple[dict[str, Any], ...]:
+        """The tool schemas offered for ``state``'s task.
+
+        All registered tools, or only those in ``Task.allowed_tools`` when the
+        task has a tool allowlist (the loop refuses the others anyway).
+        """
+        allowed = state.task.allowed_tools
+        if allowed is None:
+            return self._schemas
+        return tuple(s for s in self._schemas if s["function"]["name"] in allowed)
+
+    def system_prompt_for(self, state: RunState) -> str:
+        """The system prompt for ``state``'s task.
+
+        A custom prompt is used as given. The default ``json`` prompt lists
+        the offered tools, so it is rebuilt for a task with a tool allowlist.
+        """
+        if self._custom_prompt or state.task.allowed_tools is None:
+            return self.system_prompt
+        return self._default_prompt(self.offered_schemas(state))
+
     def build_request(self, state: RunState) -> ChatRequest:
         """The chat request for the next action (pure; no provider call)."""
+        schemas = self.offered_schemas(state)
         return ChatRequest(
             messages=self.build_messages(state),
-            tools=self._schemas if self.tool_format == "native" and self._schemas else None,
+            tools=schemas if self.tool_format == "native" and schemas else None,
             model=self.model,
             max_tokens=self.max_tokens,
         )
 
     def build_messages(self, state: RunState) -> tuple[ChatMessage, ...]:
         messages = [
-            ChatMessage(role="system", content=self.system_prompt),
+            ChatMessage(role="system", content=self.system_prompt_for(state)),
             ChatMessage(role="user", content=state.task.question),
         ]
         observed = {o.step: o for o in state.observations}

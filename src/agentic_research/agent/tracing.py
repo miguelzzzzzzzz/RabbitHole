@@ -10,6 +10,8 @@ Span layout:
   budget usage/limits and ``parse_failures`` come from the final `RunState`.
   Its first event, ``run_config`` at 0 s, is the `RunConfig` the loop
   was set up with (verifier label, corpus, seed, step timeout, all budgets).
+  A task with a per-task allowlist adds ``task_allowlists`` at 0 s right
+  after it (``tools`` and ``urls``, each a sorted list or null).
   ``budget_exhausted`` and ``abstained`` runs carry an event naming the
   budget kind or the abstain reason, because the v1 run span has no field
   for them.
@@ -27,7 +29,8 @@ Span layout:
   rejected before running it (``invalid_args``, or no time left before the
   deadline) is a zero-length attempt 1 carrying that error.
 
-Guardrail refusals (``loop_detected``), injection-detector flags on a tool
+Guardrail refusals (``loop_detected``, ``tool_not_allowed``,
+``url_not_allowed``), injection-detector flags on a tool
 result (``injection_flagged``), verifier rejections
 (``answer_rejected``) and acceptances (``answer_accepted``, with ``claims``
 and ``citations`` counts), an accepted answer whose verification ended at or
@@ -43,6 +46,8 @@ import json
 from datetime import datetime
 from typing import Any, Final
 
+from pydantic import JsonValue
+
 from agentic_research import __version__
 from agentic_research.agent.actions import ToolCall
 from agentic_research.agent.policy import ProviderCallInfo
@@ -53,6 +58,7 @@ from agentic_research.tools.executor import ToolExecution
 from agentic_research.trace.schema import (
     MAX_MESSAGE_CHARS,
     RUN_CONFIG_EVENT,
+    TASK_ALLOWLISTS_EVENT,
     BudgetLimits,
     BudgetUsage,
     ProviderCallSpan,
@@ -256,6 +262,13 @@ class TraceRecorder:
         events = [
             SpanEvent(name=RUN_CONFIG_EVENT, at_s=0.0, attributes=config.model_dump(mode="json"))
         ]
+        task = state.task
+        if task.allowed_tools is not None or task.allowed_urls is not None:
+            allowlists: dict[str, JsonValue] = {
+                "tools": None if task.allowed_tools is None else list(task.allowed_tools),
+                "urls": None if task.allowed_urls is None else list(task.allowed_urls),
+            }
+            events.append(SpanEvent(name=TASK_ALLOWLISTS_EVENT, at_s=0.0, attributes=allowlists))
         error: SpanError | None = None
         detail = state.detail or ""
         if state.status is LoopStatus.BUDGET_EXHAUSTED:

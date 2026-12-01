@@ -172,6 +172,13 @@ class BudgetLimits(_Record):
 #: Name of the run span's configuration event (attributes: `RunConfig`).
 RUN_CONFIG_EVENT: Final = "run_config"
 
+#: Run-span event (at 0 s, right after ``run_config``) on runs whose task had a
+#: per-task allowlist: attributes ``tools`` and ``urls``, each the task's sorted
+#: list or null when the task set none (`agentic_research.allowlists`). A
+#: separate event rather than a `RunConfig` field, so v1 readers still accept
+#: the trace.
+TASK_ALLOWLISTS_EVENT: Final = "task_allowlists"
+
 #: Step event: the final-answer verifier accepted the step's answer
 #: (attributes: ``claims`` and ``citations`` counts).
 ANSWER_ACCEPTED_EVENT: Final = "answer_accepted"

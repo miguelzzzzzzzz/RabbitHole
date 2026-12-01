@@ -77,3 +77,35 @@ were stored without document offsets. Changes:
   settings from the environment), and a bare allowlist host allows only
   ports 80 and 443; `host:port` entries allow exactly that port
   (`invalid_args/port_not_allowed` otherwise, before any socket).
+
+## Implementation note (2026-12-01, per-task allowlists)
+`agentic_research.allowlists` and `agent.guards.task_refusal` add the
+per-task allowlists from the PLAN:
+
+- `Task.allowed_tools` (tool names, deduplicated and sorted; `None` = no
+  per-task limit; `final_answer` cannot be listed because answering is not a
+  tool call) and `Task.allowed_urls` (URL entries in `normalize_url` form).
+- The loop checks them after the budget re-check and before loop detection
+  and the executor. A call outside them is not run: it is recorded as a
+  refused step with a `tool_not_allowed` / `url_not_allowed` guardrail and a
+  step event of the same name (`tool`, plus `url` cut to 200 chars for a URL
+  refusal). The guardrail text is fixed wording plus the task's own
+  allowlist; it never quotes the call's arguments. The run continues; a
+  policy that keeps calling outside the allowlist runs into `max_steps`.
+- URL entries match exactly, or, when the entry's path ends with `/` and it
+  has no query, as a path prefix on the same scheme, host and port. A URL
+  whose path has a `.`/`..` segment or a backslash after one
+  percent-decoding never matches a prefix entry. A `fetch_url` call with a
+  missing or invalid `url` is refused (fail closed).
+- Narrow, never widen: a call that passes the task check still goes through
+  all of `fetch_url`'s own checks (fixture map, `ARP_ALLOW_LIVE_FETCH`,
+  host/port allowlist), so a task entry cannot make a URL fetchable that the
+  tool would refuse (tested with a socket recorder).
+- `LLMPolicy` offers only the allowed tools (native `tools` and the default
+  JSON prompt); the run span records the task's allowlists as a
+  `task_allowlists` event after `run_config` (a separate event, so v1 trace
+  readers still accept the trace).
+- `ARP_FETCH_ALLOWLIST` entries are host names or `host:port`; IP literals
+  in brackets (IPv6) are refused when the policy is built, so live fetch can
+  never reach an IPv6 literal URL (Chad's note on `cc98be4`). IPv4 literals
+  are plain host-pattern entries.

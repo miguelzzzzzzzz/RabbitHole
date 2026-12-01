@@ -14,8 +14,10 @@ Where pages come from:
   ``ARP_ALLOW_LIVE_FETCH=true``) *and* the URL's host and port are in the
   allowlist (``ARP_FETCH_ALLOWLIST``, exact host names, no wildcards). A
   bare ``host`` entry allows ports 80 and 443 only; ``host:8080`` allows
-  exactly that port. Otherwise a URL outside the fixture map is refused
-  before any network call (``invalid_args/unknown_url`` with live fetch
+  exactly that port. Bracketed IPv6 literals are not valid entries (refused
+  when the policy is built), so an IPv6-literal URL is never fetched live.
+  Otherwise a URL outside the fixture map is refused before any network
+  call (``invalid_args/unknown_url`` with live fetch
   off, ``invalid_args/host_not_allowed`` or ``invalid_args/port_not_allowed``
   with it on). The HTTP client ignores proxy and certificate settings from
   the environment (``trust_env=False``: no ``HTTP(S)_PROXY``, ``NO_PROXY``,
@@ -37,8 +39,10 @@ SHA-256.
 Fetched text is untrusted data. It is shown to the policy but is not
 citation evidence: the citation verifier only knows corpus documents, so a
 citation of a fetched page is ``invalid_citation`` (unknown ``doc_id``).
-Making fetched pages citable, the untrusted-data envelope and the injection
-detector are later M3 work.
+Making fetched pages citable is later M3 work. A task's ``allowed_urls``
+(`agentic_research.allowlists`) is checked by the agent loop before the call
+reaches this tool; it narrows what a run may fetch and never widens what this
+tool allows.
 """
 
 from __future__ import annotations

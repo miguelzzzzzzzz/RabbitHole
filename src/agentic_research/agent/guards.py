@@ -1,4 +1,14 @@
-"""Loop detection: refuse a tool call the run has already made too often.
+"""Tool-call guards: per-task allowlists and loop detection.
+
+Per-task allowlists (`task_refusal`, ADR-0007): a call to a tool outside
+``Task.allowed_tools``, or a ``fetch_url`` call whose ``url`` argument no
+``Task.allowed_urls`` entry allows (`agentic_research.allowlists`), gets a
+``tool_not_allowed`` / ``url_not_allowed`` `Guardrail`; the loop records it
+instead of running the call. A ``url`` that is not a string or that
+`normalize_url` refuses is refused the same way (fail closed). The check
+reads the task only; the tool's own checks still run for calls that pass.
+
+Loop detection: refuse a tool call the run has already made too often.
 
 Two calls are *identical* when they name the same tool and their arguments
 normalize to the same canonical JSON (`canonical_args`). Counting is over the
@@ -26,13 +36,61 @@ from typing import Any
 
 from agentic_research.agent.actions import ToolCall
 from agentic_research.agent.observations import one_line
-from agentic_research.agent.state import StepRecord
+from agentic_research.agent.state import Guardrail, StepRecord, Task
+from agentic_research.allowlists import url_allowed
+from agentic_research.tools.fetch import FETCH_URL, normalize_url
 
 LOOP_DETECTED = "loop_detected"
 """Guardrail code recorded on a refused identical call."""
 
 LOOP = "loop"
 """Failure reason once the policy ignores the guardrail (``failed:loop``)."""
+
+TOOL_NOT_ALLOWED = "tool_not_allowed"
+"""Guardrail code for a call to a tool outside ``Task.allowed_tools``."""
+
+URL_NOT_ALLOWED = "url_not_allowed"
+"""Guardrail code for a ``fetch_url`` call outside ``Task.allowed_urls``."""
+
+#: Most characters of the allowlist listed in a guardrail message.
+_MAX_LISTED_CHARS = 300
+
+
+def _listing(items: Sequence[str]) -> str:
+    if not items:
+        return "none"
+    return one_line(", ".join(items), _MAX_LISTED_CHARS)
+
+
+def task_refusal(task: Task, call: ToolCall) -> Guardrail | None:
+    """The guardrail refusing ``call`` under ``task``'s allowlists, or None if it may run.
+
+    The message is fixed text plus the task's own allowlist entries and the
+    tool name cut to 64 characters; it never quotes the call's arguments.
+    """
+    if task.allowed_tools is not None and call.tool not in task.allowed_tools:
+        return Guardrail(
+            code=TOOL_NOT_ALLOWED,
+            message=(
+                f"not run: tool {one_line(call.tool, 64)} is not allowed for this task; "
+                f"allowed tools: {_listing(task.allowed_tools)}. Use an allowed tool or answer."
+            ),
+        )
+    if task.allowed_urls is not None and call.tool == FETCH_URL:
+        url = call.args.get("url")
+        try:
+            allowed = isinstance(url, str) and url_allowed(task.allowed_urls, normalize_url(url))
+        except ValueError:
+            allowed = False
+        if not allowed:
+            return Guardrail(
+                code=URL_NOT_ALLOWED,
+                message=(
+                    "not run: this URL is not on this task's URL allowlist; "
+                    f"allowed: {_listing(task.allowed_urls)}. Fetch an allowed URL or answer."
+                ),
+            )
+    return None
 
 
 def _normalize(value: Any) -> Any:

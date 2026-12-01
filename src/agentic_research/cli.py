@@ -144,6 +144,26 @@ def _load_corpus(args: argparse.Namespace) -> RagEngineBackend | str | None:
         return f"cannot use index {args.index}: {exc}"
 
 
+def _task(question: str, allow_tools: list[str] | None, registry: ToolRegistry) -> Task | str:
+    """The run's task, or why ``--allow-tool`` is unusable.
+
+    Every ``--allow-tool`` name must be a tool this run has, so a typo is
+    an error rather than a silently empty allowlist.
+    """
+    if allow_tools is not None:
+        unknown = sorted(set(allow_tools) - set(registry.names))
+        if unknown:
+            known = ", ".join(sorted(registry.names))
+            return f"--allow-tool {', '.join(unknown)}: not a tool of this run (tools: {known})"
+    try:
+        return Task(
+            question=question,
+            allowed_tools=None if allow_tools is None else tuple(allow_tools),
+        )
+    except ValidationError as exc:
+        return f"invalid task: {exc.errors()[0]['msg']}"
+
+
 def _run(args: argparse.Namespace) -> int:
     """``arp run``: one agent run; exit 0 if it answered, 1 if not, 2 on bad input."""
     backend = _load_corpus(args)
@@ -161,6 +181,9 @@ def _run(args: argparse.Namespace) -> int:
     setup = _load_policy(args, registry)
     if isinstance(setup, str):
         return _fail(setup)
+    task = _task(setup.question, args.allow_tools, registry)
+    if isinstance(task, str):
+        return _fail(task)
 
     run_id = args.run_id if args.run_id is not None else _default_run_id()
     budgets = Budgets(
@@ -188,7 +211,7 @@ def _run(args: argparse.Namespace) -> int:
         corpus = CorpusConfig(corpus_id=backend.corpus_id, retrieval=backend.mode)
     traced = asyncio.run(
         loop.run_traced(
-            Task(question=setup.question),
+            task,
             provider=setup.provider,
             model=setup.model,
             tool_format=setup.tool_format,
@@ -297,6 +320,16 @@ def build_parser() -> argparse.ArgumentParser:
         help="final-answer verifier (default: citations with --index, else accept-all)",
     )
     run.add_argument("--question", help="the task (default: the script's question)")
+    run.add_argument(
+        "--allow-tool",
+        action="append",
+        dest="allow_tools",
+        metavar="NAME",
+        help=(
+            "per-task tool allowlist (repeatable): calls to other tools are refused "
+            "before they run (default: every tool of the run)"
+        ),
+    )
     run.add_argument(
         "--tool-format",
         choices=["native", "json"],

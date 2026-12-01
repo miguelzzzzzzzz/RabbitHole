@@ -354,7 +354,7 @@ Scope
     (`EvidenceStore.flagged`). Flags are records only: the run proceeds
     unchanged and a flagged span still grounds a citation. Injection fixture
     page: `tests/fixtures/pages/hale-ferry-timetable.html`. Per-task tool
-    and URL allowlists are the next guardrail slice.
+    and URL allowlists followed on 2026-12-01 (below).
   - Hardened 2026-11-30 (Chad's spot-check of `3304e1e`): both envelope
     tags carry `id` = SHA-256(domain, run seed, step)[:16] (deterministic
     for reruns; `UNTRUSTED_DATA_RULE` says only the matching id closes);
@@ -365,6 +365,18 @@ Scope
     `EvidenceSpan.injection_ranges` holds flags in document offsets and
     `EvidenceStore.injected_overlapping` gives the ranges a citation
     overlaps; `injection_flagged` counts can include unseen text.
+  - Built 2026-12-01 (`allowlists.py`, `agent/guards.py`): `Task.allowed_tools`
+    and `Task.allowed_urls` (normalized, sorted; `None` = no limit). The loop
+    refuses a call outside them after the budget re-check and before loop
+    detection and the executor: a `tool_not_allowed` / `url_not_allowed`
+    guardrail step and step event; the run continues (repeats run into
+    `max_steps`). URL entries match exactly or, ending in `/` without a
+    query, as a same-origin path prefix that refuses dot segments. A call
+    that passes still meets all of `fetch_url`'s own checks, so the task list
+    narrows and never widens (socket-recorder test). `LLMPolicy` offers only
+    allowed tools; the run span gets a `task_allowlists` event; `arp run
+    --allow-tool NAME`. `ARP_FETCH_ALLOWLIST` refuses IPv6 literals
+    (documented).
 
 Deliverables
 - `src/agentic_research/{tools/search.py,tools/read.py,tools/fetch.py,tools/answer.py,citations.py,guardrails.py,backends/}`
