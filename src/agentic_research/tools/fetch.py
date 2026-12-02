@@ -453,6 +453,20 @@ class FetchUrlTool:
         return tuple(self._pages)
 
     @property
+    def fixtures_sha256(self) -> str:
+        """A digest of the fixture map: equal digests mean the same URLs and HTML.
+
+        SHA-256 of the compact JSON list of ``[normalized URL, SHA-256 of the
+        page's UTF-8 HTML]`` pairs sorted by URL (an empty map has a digest too).
+        """
+        pairs = sorted(
+            (url, hashlib.sha256(html.encode("utf-8", "surrogatepass")).hexdigest())
+            for url, html in self._pages.items()
+        )
+        blob = json.dumps(pairs, separators=(",", ":"), ensure_ascii=True)
+        return hashlib.sha256(blob.encode("ascii")).hexdigest()
+
+    @property
     def live(self) -> LiveFetchPolicy:
         return self._live
 

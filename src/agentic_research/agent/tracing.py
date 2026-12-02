@@ -11,7 +11,10 @@ Span layout:
   Its first event, ``run_config`` at 0 s, is the `RunConfig` the loop
   was set up with (verifier label, corpus, seed, step timeout, all budgets).
   A task with a per-task allowlist adds ``task_allowlists`` at 0 s right
-  after it (``tools`` and ``urls``, each a sorted list or null).
+  after it (``tools`` and ``urls``, each a sorted list or null). A run
+  whose registry has the built-in ``fetch_url`` then gets ``fetch_config``
+  at 0 s (`FetchConfig`: fixture page count and digest, live switch and
+  host allowlist).
   ``budget_exhausted`` and ``abstained`` runs carry an event naming the
   budget kind or the abstain reason, because the v1 run span has no field
   for them.
@@ -56,11 +59,13 @@ from agentic_research.agent.state import RunStatus as LoopStatus
 from agentic_research.tools.base import ErrorClass, ToolResult
 from agentic_research.tools.executor import ToolExecution
 from agentic_research.trace.schema import (
+    FETCH_CONFIG_EVENT,
     MAX_MESSAGE_CHARS,
     RUN_CONFIG_EVENT,
     TASK_ALLOWLISTS_EVENT,
     BudgetLimits,
     BudgetUsage,
+    FetchConfig,
     ProviderCallSpan,
     RunConfig,
     RunSpan,
@@ -250,6 +255,7 @@ class TraceRecorder:
         model: str | None,
         tool_format: ToolFormat | None,
         config: RunConfig,
+        fetch: FetchConfig | None = None,
     ) -> Trace:
         """The complete trace once ``state`` is terminal."""
         if not state.terminal:
@@ -269,6 +275,9 @@ class TraceRecorder:
                 "urls": None if task.allowed_urls is None else list(task.allowed_urls),
             }
             events.append(SpanEvent(name=TASK_ALLOWLISTS_EVENT, at_s=0.0, attributes=allowlists))
+        if fetch is not None:
+            attributes = fetch.model_dump(mode="json")
+            events.append(SpanEvent(name=FETCH_CONFIG_EVENT, at_s=0.0, attributes=attributes))
         error: SpanError | None = None
         detail = state.detail or ""
         if state.status is LoopStatus.BUDGET_EXHAUSTED:

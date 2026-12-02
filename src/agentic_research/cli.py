@@ -2,7 +2,9 @@
 
 Implemented: ``arp tools schema``, ``arp doctor``, ``arp probe tool-calls``,
 ``arp run --provider scripted|oracle`` (optionally over a corpus with
-``--index DIR --corpus-id ID``) and ``arp trace show FILE``. Later milestones
+``--index DIR --corpus-id ID``, with ``fetch_url`` over fixture pages from
+``--pages DIR`` and/or live fetch from ``ARP_ALLOW_LIVE_FETCH``) and
+``arp trace show FILE``. Later milestones
 add ``eval`` and model-backed ``run`` providers.
 """
 
@@ -11,6 +13,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -34,6 +37,14 @@ from agentic_research.probe import run_probe_cli
 from agentic_research.providers.scripted import SCRIPTED_MODEL, ScriptedProvider, load_script
 from agentic_research.tools.builtin import catalog_schemas, default_registry, research_registry
 from agentic_research.tools.executor import ToolExecutor
+from agentic_research.tools.fetch import (
+    ALLOWLIST_ENV,
+    FETCH_URL,
+    LIVE_FETCH_ENV,
+    FetchUrlTool,
+    LiveFetchPolicy,
+    load_fixture_pages,
+)
 from agentic_research.tools.registry import ToolRegistry
 from agentic_research.trace import TraceError, read_trace, write_trace
 from agentic_research.trace.schema import CorpusConfig, ToolFormat
@@ -144,21 +155,72 @@ def _load_corpus(args: argparse.Namespace) -> RagEngineBackend | str | None:
         return f"cannot use index {args.index}: {exc}"
 
 
-def _task(question: str, allow_tools: list[str] | None, registry: ToolRegistry) -> Task | str:
-    """The run's task, or why ``--allow-tool`` is unusable.
+def _load_fetch(args: argparse.Namespace) -> FetchUrlTool | str | None:
+    """The run's ``fetch_url`` (None if it has none), or an error message.
+
+    The live-fetch policy always comes from the environment
+    (``ARP_ALLOW_LIVE_FETCH``, ``ARP_FETCH_ALLOWLIST``); a value that is not
+    a clear yes/no or a malformed allowlist entry is an error, never a
+    guess. The run gets ``fetch_url`` when ``--pages DIR`` is given or live
+    fetch is on; otherwise it has no such tool.
+    """
+    try:
+        live = LiveFetchPolicy.from_env(os.environ)
+    except ValueError as exc:
+        return str(exc)
+    if args.pages is None:
+        return FetchUrlTool(live=live) if live.enabled else None
+    try:
+        pages = load_fixture_pages(args.pages)
+    except OSError as exc:
+        return f"cannot read pages {args.pages}: {exc.strerror or exc}"
+    except ValueError as exc:  # bad JSON, bad UTF-8, bad or duplicate entries
+        return f"invalid pages {args.pages}: {exc}"
+    if not pages:
+        return f"--pages {args.pages}: its pages.json lists no pages"
+    return FetchUrlTool(pages, live=live)
+
+
+def _describe_fetch(fetch: FetchUrlTool) -> str:
+    pages = len(fetch.fixture_urls)
+    if not fetch.live.enabled:
+        return f"fetch_url: {pages} fixture page(s), live fetch off"
+    hosts = ", ".join(sorted(fetch.live.allowlist)) or "none"
+    return f"fetch_url: {pages} fixture page(s), live fetch on (allowlist: {hosts})"
+
+
+def _task(
+    question: str,
+    allow_tools: list[str] | None,
+    registry: ToolRegistry,
+    *,
+    allow_urls: list[str] | None = None,
+) -> Task | str:
+    """The run's task, or why ``--allow-tool`` / ``--allow-url`` is unusable.
 
     Every ``--allow-tool`` name must be a tool this run has, so a typo is
-    an error rather than a silently empty allowlist.
+    an error rather than a silently empty allowlist. ``--allow-url`` needs a
+    run with ``fetch_url`` that may call it; otherwise the entries could
+    never apply, which is almost certainly a mistake.
     """
     if allow_tools is not None:
         unknown = sorted(set(allow_tools) - set(registry.names))
         if unknown:
             known = ", ".join(sorted(registry.names))
             return f"--allow-tool {', '.join(unknown)}: not a tool of this run (tools: {known})"
+    if allow_urls is not None:
+        if FETCH_URL not in registry:
+            return (
+                f"--allow-url needs {FETCH_URL} in the run: pass --pages DIR "
+                f"(or set {LIVE_FETCH_ENV}=true with {ALLOWLIST_ENV})"
+            )
+        if allow_tools is not None and FETCH_URL not in allow_tools:
+            return f"--allow-url cannot apply: --allow-tool does not list {FETCH_URL}"
     try:
         return Task(
             question=question,
             allowed_tools=None if allow_tools is None else tuple(allow_tools),
+            allowed_urls=None if allow_urls is None else tuple(allow_urls),
         )
     except ValidationError as exc:
         return f"invalid task: {exc.errors()[0]['msg']}"
@@ -177,11 +239,17 @@ def _run(args: argparse.Namespace) -> int:
         verifier = CitationVerifier(backend)
     else:
         verifier = AcceptAll()
-    registry = default_registry() if backend is None else research_registry(backend)
+    fetch = _load_fetch(args)
+    if isinstance(fetch, str):
+        return _fail(fetch)
+    if backend is None:
+        registry = default_registry(fetch=fetch)
+    else:
+        registry = research_registry(backend, fetch=fetch)
     setup = _load_policy(args, registry)
     if isinstance(setup, str):
         return _fail(setup)
-    task = _task(setup.question, args.allow_tools, registry)
+    task = _task(setup.question, args.allow_tools, registry, allow_urls=args.allow_urls)
     if isinstance(task, str):
         return _fail(task)
 
@@ -223,6 +291,8 @@ def _run(args: argparse.Namespace) -> int:
     state = traced.state
     if backend is not None:
         print(f"corpus: {backend.corpus_id} ({backend.mode}), verifier: {verifier_name}")
+    if fetch is not None:
+        print(_describe_fetch(fetch))
     print(f"run {run_id}: {state.terminal_label}")
     if state.answer is not None:
         print(f"answer: {state.answer}")
@@ -296,6 +366,10 @@ def build_parser() -> argparse.ArgumentParser:
             "--corpus-id ID the run gets search_corpus and read_document over that "
             "CitationNeeded format-2 index, and final answers go through the citation "
             "verifier (--verifier citations, the default with a corpus). "
+            "With --pages DIR (a fixture-page folder with pages.json) the run gets "
+            f"fetch_url over those pages; live fetch is off unless {LIVE_FETCH_ENV}=true, "
+            f"and then only for hosts in {ALLOWLIST_ENV}. Fetched pages are untrusted "
+            "data and not yet citable. "
             "Exit status: 0 answered, 1 any other end, 2 bad input."
         ),
     )
@@ -319,6 +393,12 @@ def build_parser() -> argparse.ArgumentParser:
         choices=["accept-all", "citations"],
         help="final-answer verifier (default: citations with --index, else accept-all)",
     )
+    run.add_argument(
+        "--pages",
+        type=Path,
+        metavar="DIR",
+        help="fixture pages for fetch_url (DIR/pages.json maps each URL to an HTML file)",
+    )
     run.add_argument("--question", help="the task (default: the script's question)")
     run.add_argument(
         "--allow-tool",
@@ -328,6 +408,17 @@ def build_parser() -> argparse.ArgumentParser:
         help=(
             "per-task tool allowlist (repeatable): calls to other tools are refused "
             "before they run (default: every tool of the run)"
+        ),
+    )
+    run.add_argument(
+        "--allow-url",
+        action="append",
+        dest="allow_urls",
+        metavar="URL",
+        help=(
+            "per-task fetch_url allowlist (repeatable): an exact URL, or a URL whose "
+            "path ends with '/' (no query) for that path prefix on the same origin; "
+            "it narrows what fetch_url may fetch, never widens it (needs fetch_url)"
         ),
     )
     run.add_argument(

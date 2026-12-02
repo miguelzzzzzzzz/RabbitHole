@@ -26,14 +26,17 @@ __all__ = [
 NO_CORPUS_ID: Final = "no-corpus"
 
 
-def default_registry() -> ToolRegistry:
-    """A fresh registry with every built-in tool that needs no corpus (``calculator``).
+def default_registry(*, fetch: FetchUrlTool | None = None) -> ToolRegistry:
+    """A fresh registry with the built-in tools that need no corpus (``calculator``).
 
-    The research tools need a `SearchBackend`; see `research_registry`.
-    ``final_answer`` is never registered: it is the answer action
-    (`agentic_research.tools.answer`).
+    With ``fetch``, its ``fetch_url`` is registered too. The corpus tools
+    need a `SearchBackend`; see `research_registry`. ``final_answer`` is
+    never registered: it is the answer action (`agentic_research.tools.answer`).
     """
-    return ToolRegistry([CalculatorTool()])
+    tools: list[AnyTool] = [CalculatorTool()]
+    if fetch is not None:
+        tools.append(fetch)
+    return ToolRegistry(tools)
 
 
 def research_registry(backend: SearchBackend, *, fetch: FetchUrlTool | None = None) -> ToolRegistry:

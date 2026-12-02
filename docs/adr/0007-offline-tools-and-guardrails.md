@@ -109,3 +109,29 @@ per-task allowlists from the PLAN:
   in brackets (IPv6) are refused when the policy is built, so live fetch can
   never reach an IPv6 literal URL (Chad's note on `cc98be4`). IPv4 literals
   are plain host-pattern entries.
+
+## Implementation note (2026-12-02, `fetch_url` in `arp run`)
+- `arp run --pages DIR` registers `fetch_url` over the fixture pages in
+  `DIR/pages.json` (with or without `--index`). The live-fetch policy is read
+  from `ARP_ALLOW_LIVE_FETCH` / `ARP_FETCH_ALLOWLIST` on every run; with live
+  fetch on, the run gets `fetch_url` even without `--pages`. With neither,
+  the run has no `fetch_url` (a call to it is `unknown_tool`), so default runs
+  are unchanged. An unclear flag, a malformed allowlist entry, an unreadable
+  or invalid `pages.json`, or one listing no pages is bad input (exit 2)
+  before any trace is written.
+- `arp run --allow-url URL` (repeatable) sets `Task.allowed_urls`. It is
+  refused when the run has no `fetch_url` or when `--allow-tool` leaves
+  `fetch_url` out, since the entries could never apply.
+- When the registry's `fetch_url` is the built-in `FetchUrlTool`, the run
+  span gets a `fetch_config` event at 0 s after `run_config` (and
+  `task_allowlists`): `fixture_pages`, `fixtures_sha256` (SHA-256 over the
+  sorted `[normalized URL, SHA-256 of HTML]` pairs), `live` and the sorted
+  `live_allowlist`. Two traces with the same digest had the same
+  fixture pages to serve; a live page is not pinned by anything. A separate event,
+  so v1 readers still accept the trace.
+- Fetched pages are still not citation evidence: with `--index` the citation
+  verifier rejects a citation of a fetched page as `invalid_citation`
+  (tested). Making fixture pages citable (Bogart's fetch-evidence patch) is
+  the next M3 item.
+- Tests never inherit the live-fetch variables from the shell (an autouse
+  fixture clears them).

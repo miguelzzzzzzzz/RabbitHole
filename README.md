@@ -46,7 +46,7 @@ zero-width-padded tags inside the content are escaped), and a conservative
 pattern-based detector flags instruction-like text in tool results as
 `injection_flagged` trace events and as document-offset ranges on evidence
 spans (it records; it does not block, and it will miss obfuscated text).
-Not built yet: model-backed `arp run` providers, `final_answer` in the LLM policy's reply format (the schema exists; M5 wires it in), `fetch_url` in `arp run` and citable fetched pages, and evals. `arp probe tool-calls` has been run on the box (smoke-only; see [docs/providers.md](docs/providers.md)). Other evals are still "not run".
+Not built yet: model-backed `arp run` providers, `final_answer` in the LLM policy's reply format (the schema exists; M5 wires it in), citable fetched pages, and evals. `arp probe tool-calls` has been run on the box (smoke-only; see [docs/providers.md](docs/providers.md)). Other evals are still "not run".
 
 ## Architecture
 
@@ -68,8 +68,8 @@ The agent is a hand-rolled loop (ADR-0001), not a framework. Planned shape
 | Search backends | `SearchBackend` contract; `RagEngineBackend` over a [CitationNeeded](https://github.com/miguelzzzzzzzz/CitationNeeded) `v1.0.0` index (format 2, explicit `corpus_id`, BM25 default, hybrid option, `search --json` `schema_version` gate); `FixtureSearchBackend` for tests | built (M3, in progress) |
 | Research tools | `search_corpus` (top-k passages with citation fields) and `read_document` (bounded slice of the normalized stored text) over any `SearchBackend`, run in a worker thread; `EvidenceStore` of the spans a run's policy was shown in full, built from its recorded steps and observations (search observations cut at passage boundaries); `arp run --index DIR --corpus-id ID` runs them over a CitationNeeded index, with `--provider oracle --trajectory FILE` for a fixed action list | built (M3, in progress) |
 | Citations | `FinalAnswer.claims` with `Citation`s (`doc_id`, `start`, `end`, `quote`, optional `content_hash`); `CitationVerifier` rejects `no_citation`, `invalid_citation` (unknown doc, offsets, quote), `stale_source` and `ungrounded_citation` with repair feedback (no entailment check: "verified" is not "correct"; correctness is graded in M4); `evidence_dropped_truncated` trace events with a `reason` | built (M3, in progress) |
-| `fetch_url` | fixture page map by URL; stdlib HTML-to-text with offsets, paged in 1500-char slices; live HTTP only with `ARP_ALLOW_LIVE_FETCH=true` and an exact-host allowlist (ports 80/443 unless an entry names one; `trust_env=False`; no redirects followed, size and content-type limits); never opens a socket otherwise (tested) | built (M3, in progress; not yet in `arp run`, pages not citable) |
-| Guardrails | tool observations wrapped in an untrusted-data envelope in LLM prompts (seed-derived id in both tags; tags inside the content escaped, including zero-width-padded and fullwidth ones); conservative pattern-based injection detector: `injection_flagged` trace events and flagged evidence spans with injected ranges in document offsets (records only; it will miss obfuscated text); per-task tool and `fetch_url` URL allowlists (`Task.allowed_tools` / `allowed_urls`, `arp run --allow-tool`): calls outside them are refused before they run (`tool_not_allowed` / `url_not_allowed` trace events) and a task list only narrows the tool's own fetch policy | built (M3, in progress) |
+| `fetch_url` | fixture page map by URL; stdlib HTML-to-text with offsets, paged in 1500-char slices; live HTTP only with `ARP_ALLOW_LIVE_FETCH=true` and an exact-host allowlist (ports 80/443 unless an entry names one; `trust_env=False`; no redirects followed, size and content-type limits); never opens a socket otherwise (tested) | built (M3, in progress; in `arp run` via `--pages DIR` / `ARP_ALLOW_LIVE_FETCH`, `--allow-url`; pages not citable yet) |
+| Guardrails | tool observations wrapped in an untrusted-data envelope in LLM prompts (seed-derived id in both tags; tags inside the content escaped, including zero-width-padded and fullwidth ones); conservative pattern-based injection detector: `injection_flagged` trace events and flagged evidence spans with injected ranges in document offsets (records only; it will miss obfuscated text); per-task tool and `fetch_url` URL allowlists (`Task.allowed_tools` / `allowed_urls`, `arp run --allow-tool` / `--allow-url`): calls outside them are refused before they run (`tool_not_allowed` / `url_not_allowed` trace events) and a task list only narrows the tool's own fetch policy | built (M3, in progress) |
 | Task suites, graders, eval runner | programmatic trajectory graders; oracle and heuristic baselines | M4 |
 | Local LLM policy, record/replay | live runs on the local model; cassettes replay in CI | M5 |
 | Fault injection, ablations | tool errors, timeouts, malformed output, prompt injection | M6 |
@@ -95,6 +95,12 @@ rag-engine index tests/fixtures/corpus/rabbithole-tasks-v1 --out /tmp/rh-index \
 arp run --provider oracle --trajectory tests/fixtures/trajectories/velmora_designer.json \
   --question "Who designed the Velmora Bridge?" \
   --index /tmp/rh-index --corpus-id rabbithole-tasks-v1 --run-id velmora
+
+# fetch_url over the fixture pages, narrowed to one origin for this task
+# (live fetch stays off unless ARP_ALLOW_LIVE_FETCH=true)
+arp run --provider oracle --trajectory tests/fixtures/trajectories/visitor_centre_fetch.json \
+  --question "When did the Velmora Bridge visitor centre open?" \
+  --pages tests/fixtures/pages --allow-url https://visit-harrowvale.example.org/ --run-id visitor
 ```
 
 `arp run` writes `traces/<run-id>.jsonl` unless `--trace-out` is given (it
@@ -104,6 +110,15 @@ for any other end (the trace is still written), 2 for bad input. Budgets:
 `--max-steps` (default 8), `--max-tool-calls`, `--max-tokens`, `--deadline-s`.
 `--allow-tool NAME` (repeatable) gives the task a tool allowlist: calls to
 other tools are refused before they run (each names a tool of the run).
+`--pages DIR` gives the run `fetch_url` over the fixture pages listed in
+`DIR/pages.json`; `ARP_ALLOW_LIVE_FETCH=true` (with `ARP_FETCH_ALLOWLIST`)
+also gives it live fetch, and without either the run has no `fetch_url`. An
+unclear `ARP_ALLOW_LIVE_FETCH` value or a malformed allowlist entry is bad
+input (exit 2), never a guess. `--allow-url URL` (repeatable) gives the task
+a URL allowlist (exact, or a `/`-ending path prefix on the same origin); it
+only narrows what `fetch_url` would fetch and needs a run with `fetch_url`.
+The run span records the fetch setup in a `fetch_config` event (fixture page
+count, a digest of the page map, the live switch and host allowlist).
 `--provider scripted` replays a script through the LLM policy and
 `--provider oracle` follows a JSON list of actions (`--trajectory FILE`,
 with `--question`); neither calls a model, and local and hosted providers

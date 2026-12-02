@@ -75,6 +75,10 @@ Tracing (`agentic_research.agent.tracing`, ADR-0008): `AgentLoop.run_traced`
 returns the final state plus a trace with a span for the run, every step,
 every provider call the policy reports and every tool attempt; `run` is the
 same loop without returning the trace.
+When the registry's ``fetch_url`` is the built-in `FetchUrlTool`, the run
+span also gets a ``fetch_config`` event (`fetch_config`: fixture page count
+and digest, live-fetch switch and host allowlist, read when the run starts);
+a custom tool registered under that name gets none.
 A tool step whose evidence result returned spans the policy was not shown in
 full (passages dropped from a cut ``search_corpus`` observation, a truncated
 ``read_document`` slice, a result with no observation;
@@ -145,11 +149,14 @@ from agentic_research.agent.verifier import AcceptAll, Verifier, verifier_label
 from agentic_research.guardrails import scan_result
 from agentic_research.tools.base import ErrorClass, ToolContext, ToolResult
 from agentic_research.tools.executor import ToolExecutor
+from agentic_research.tools.fetch import FETCH_URL, FetchUrlTool
+from agentic_research.tools.registry import ToolRegistry
 from agentic_research.trace.schema import (
     ANSWER_ACCEPTED_EVENT,
     ANSWER_AFTER_DEADLINE_EVENT,
     ConfiguredBudgets,
     CorpusConfig,
+    FetchConfig,
     RunConfig,
     ToolFormat,
     Trace,
@@ -261,7 +268,8 @@ class AgentLoop:
         is the header's wall-clock start (now, in UTC, by default).
         ``corpus`` names the corpus the research tools search, if any. The
         run span's ``run_config`` event records it with the verifier label,
-        the executor's seed, the step timeout and every budget limit.
+        the executor's seed, the step timeout and every budget limit; a
+        built-in ``fetch_url`` adds a ``fetch_config`` event (`fetch_config`).
         """
         started_at = started_at if started_at is not None else datetime.now(UTC)
         config = RunConfig(
@@ -271,6 +279,7 @@ class AgentLoop:
             step_timeout_s=self._step_timeout_s,
             budgets=ConfiguredBudgets(**self._budgets.model_dump()),
         )
+        fetch = fetch_config(self._executor.registry)
         state = RunState(task=task, seed=self._executor.seed)
         clock = self._executor.clock
         start = clock()
@@ -317,6 +326,7 @@ class AgentLoop:
             model=model,
             tool_format=tool_format,
             config=config,
+            fetch=fetch,
         )
         return TracedRun(state=state, trace=trace)
 
@@ -532,6 +542,21 @@ class AgentLoop:
         if observation is not None:
             self._shaper.add(state.observations, observation)
         return record, observation
+
+
+def fetch_config(registry: ToolRegistry) -> FetchConfig | None:
+    """The ``fetch_config`` record of ``registry``'s built-in ``fetch_url``, if it has one."""
+    if FETCH_URL not in registry:
+        return None
+    tool = registry.get(FETCH_URL)
+    if not isinstance(tool, FetchUrlTool):
+        return None
+    return FetchConfig(
+        fixture_pages=len(tool.fixture_urls),
+        fixtures_sha256=tool.fixtures_sha256,
+        live=tool.live.enabled,
+        live_allowlist=sorted(tool.live.allowlist),
+    )
 
 
 def _policy_timed_out(limit: float | None, deadline_binds: bool, *, tokens: int = 0) -> _Stop:

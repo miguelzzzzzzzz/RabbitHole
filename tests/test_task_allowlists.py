@@ -534,8 +534,10 @@ def test_cli_refuses_an_invalid_task(
 
     real = cli._task
 
-    def task_with_fake_registry(question: str, allow: list[str] | None, registry: Any) -> Any:
-        return real(question, allow, _Names())  # type: ignore[arg-type]
+    def task_with_fake_registry(
+        question: str, allow: list[str] | None, registry: Any, **kwargs: Any
+    ) -> Any:
+        return real(question, allow, _Names(), **kwargs)  # type: ignore[arg-type]
 
     monkeypatch.setattr(cli, "_task", task_with_fake_registry)
     out = tmp_path / "trace.jsonl"

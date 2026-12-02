@@ -53,3 +53,14 @@ def network_guard(
     monkeypatch.setattr(socket.socket, "connect_ex", guarded_connect_ex)
     monkeypatch.setattr(socket, "getaddrinfo", guarded_getaddrinfo)
     yield
+
+
+@pytest.fixture(autouse=True)
+def no_live_fetch_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests never inherit a live-fetch opt-in from the shell running them.
+
+    ``arp run`` reads ``ARP_ALLOW_LIVE_FETCH`` / ``ARP_FETCH_ALLOWLIST``; a
+    test that needs them sets them itself.
+    """
+    monkeypatch.delenv("ARP_ALLOW_LIVE_FETCH", raising=False)
+    monkeypatch.delenv("ARP_FETCH_ALLOWLIST", raising=False)

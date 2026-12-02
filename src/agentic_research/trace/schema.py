@@ -179,6 +179,12 @@ RUN_CONFIG_EVENT: Final = "run_config"
 #: the trace.
 TASK_ALLOWLISTS_EVENT: Final = "task_allowlists"
 
+#: Run-span event (at 0 s, after ``run_config`` and any ``task_allowlists``) on
+#: runs whose registry has the built-in ``fetch_url`` tool: attributes are a
+#: `FetchConfig` (fixture page count and digest, live-fetch switch and host
+#: allowlist). A separate event for the same reason as ``task_allowlists``.
+FETCH_CONFIG_EVENT: Final = "fetch_config"
+
 #: Step event: the final-answer verifier accepted the step's answer
 #: (attributes: ``claims`` and ``citations`` counts).
 ANSWER_ACCEPTED_EVENT: Final = "answer_accepted"
@@ -198,6 +204,23 @@ class CorpusConfig(_Record):
 
     corpus_id: str = Field(min_length=1, max_length=200)
     retrieval: RetrievalMode
+
+
+class FetchConfig(_Record):
+    """How a run's ``fetch_url`` was set up: the attributes of ``fetch_config``.
+
+    ``fixture_pages`` counts the fixture map's pages and ``fixtures_sha256``
+    is a digest of the whole map (normalized URL and HTML of every page, see
+    `agentic_research.tools.fetch.FetchUrlTool.fixtures_sha256`), so two traces
+    with the same digest had the same fixture pages to serve. ``live`` is the
+    ``ARP_ALLOW_LIVE_FETCH`` switch and ``live_allowlist`` the sorted host or
+    ``host:port`` entries; a live page is not pinned by any digest.
+    """
+
+    fixture_pages: Annotated[int, Field(ge=0)]
+    fixtures_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    live: bool
+    live_allowlist: list[str]
 
 
 class ConfiguredBudgets(_Record):

@@ -377,6 +377,14 @@ Scope
     allowed tools; the run span gets a `task_allowlists` event; `arp run
     --allow-tool NAME`. `ARP_FETCH_ALLOWLIST` refuses IPv6 literals
     (documented).
+  - Built 2026-12-02 (`cli.py`): `arp run --pages DIR` registers `fetch_url`
+    over fixture pages; the live policy comes from `ARP_ALLOW_LIVE_FETCH` /
+    `ARP_FETCH_ALLOWLIST` (bad values exit 2; live on also registers
+    `fetch_url`); `--allow-url URL` sets `Task.allowed_urls` (needs
+    `fetch_url` in the run and, with `--allow-tool`, listed there). The run
+    span gets a `fetch_config` event (fixture page count and digest, live
+    switch, host allowlist). Fetched pages stay uncitable until the
+    fetch-evidence amendment lands.
 
 Deliverables
 - `src/agentic_research/{tools/search.py,tools/read.py,tools/fetch.py,tools/answer.py,citations.py,guardrails.py,backends/}`
