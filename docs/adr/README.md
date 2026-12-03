@@ -28,6 +28,6 @@ records it in a 2026-10-30 note without changing ADR-016's decision.
 | [0004](0004-evaluation-data-and-graders.md) | HotpotQA subset plus hand-authored tool suite, graded programmatically | Accepted (amended 2026-11-19: abstention, truncated evidence) |
 | [0005](0005-record-replay-cassettes.md) | Record/replay cassettes for deterministic, zero-cost CI evaluation | Accepted |
 | [0006](0006-budgets-timeouts-retries.md) | Budgets, timeouts, and retries enforced by the loop with classified errors | Accepted |
-| [0007](0007-offline-tools-and-guardrails.md) | Offline-first tools; tool output is untrusted data; citations must be observed | Accepted |
+| [0007](0007-offline-tools-and-guardrails.md) | Offline-first tools; tool output is untrusted data; citations must be observed | Accepted (amended 2026-12-03: fixture pages citable) |
 | [0008](0008-jsonl-traces.md) | Versioned JSONL traces instead of OpenTelemetry | Accepted |
 | [0009](0009-local-first-while-cline-paused.md) | Local-first while Cline is paused | Accepted (2026-10-25) |

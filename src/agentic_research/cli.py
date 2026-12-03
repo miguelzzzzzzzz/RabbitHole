@@ -3,7 +3,8 @@
 Implemented: ``arp tools schema``, ``arp doctor``, ``arp probe tool-calls``,
 ``arp run --provider scripted|oracle`` (optionally over a corpus with
 ``--index DIR --corpus-id ID``, with ``fetch_url`` over fixture pages from
-``--pages DIR`` and/or live fetch from ``ARP_ALLOW_LIVE_FETCH``) and
+``--pages DIR`` and/or live fetch from ``ARP_ALLOW_LIVE_FETCH``),
+``arp pages build`` (fixture pages as corpus documents, ADR-0007) and
 ``arp trace show FILE``. Later milestones
 add ``eval`` and model-backed ``run`` providers.
 """
@@ -42,9 +43,11 @@ from agentic_research.tools.fetch import (
     FETCH_URL,
     LIVE_FETCH_ENV,
     FetchUrlTool,
+    FixturePage,
     LiveFetchPolicy,
-    load_fixture_pages,
+    load_page_manifest,
 )
+from agentic_research.tools.pages import bind_page_documents, build_page_documents
 from agentic_research.tools.registry import ToolRegistry
 from agentic_research.trace import TraceError, read_trace, write_trace
 from agentic_research.trace.schema import CorpusConfig, ToolFormat
@@ -155,14 +158,18 @@ def _load_corpus(args: argparse.Namespace) -> RagEngineBackend | str | None:
         return f"cannot use index {args.index}: {exc}"
 
 
-def _load_fetch(args: argparse.Namespace) -> FetchUrlTool | str | None:
+def _load_fetch(
+    args: argparse.Namespace, backend: RagEngineBackend | None
+) -> FetchUrlTool | str | None:
     """The run's ``fetch_url`` (None if it has none), or an error message.
 
     The live-fetch policy always comes from the environment
     (``ARP_ALLOW_LIVE_FETCH``, ``ARP_FETCH_ALLOWLIST``); a value that is not
     a clear yes/no or a malformed allowlist entry is an error, never a
     guess. The run gets ``fetch_url`` when ``--pages DIR`` is given or live
-    fetch is on; otherwise it has no such tool.
+    fetch is on; otherwise it has no such tool. With a corpus, pages whose
+    manifest entries name a ``doc`` are bound to their indexed documents
+    (`bind_page_documents`); a missing or stale document is an error.
     """
     try:
         live = LiveFetchPolicy.from_env(os.environ)
@@ -170,23 +177,74 @@ def _load_fetch(args: argparse.Namespace) -> FetchUrlTool | str | None:
         return str(exc)
     if args.pages is None:
         return FetchUrlTool(live=live) if live.enabled else None
+    manifest = _load_manifest(args.pages)
+    if isinstance(manifest, str):
+        return manifest
+    documents = {}
+    if backend is not None:
+        try:
+            documents = dict(bind_page_documents(manifest, backend))
+        except (ValueError, BackendError) as exc:
+            return f"cannot cite pages {args.pages}: {exc}"
+    pages = {page.url: page.html for page in manifest}
+    return FetchUrlTool(pages, live=live, documents=documents)
+
+
+def _load_manifest(directory: Path) -> tuple[FixturePage, ...] | str:
     try:
-        pages = load_fixture_pages(args.pages)
+        manifest = load_page_manifest(directory)
     except OSError as exc:
-        return f"cannot read pages {args.pages}: {exc.strerror or exc}"
+        return f"cannot read pages {directory}: {exc.strerror or exc}"
     except ValueError as exc:  # bad JSON, bad UTF-8, bad or duplicate entries
-        return f"invalid pages {args.pages}: {exc}"
-    if not pages:
-        return f"--pages {args.pages}: its pages.json lists no pages"
-    return FetchUrlTool(pages, live=live)
+        return f"invalid pages {directory}: {exc}"
+    if not manifest:
+        return f"--pages {directory}: its pages.json lists no pages"
+    return manifest
 
 
 def _describe_fetch(fetch: FetchUrlTool) -> str:
     pages = len(fetch.fixture_urls)
+    citable = f" ({fetch.page_documents} citable)" if fetch.page_documents else ""
     if not fetch.live.enabled:
-        return f"fetch_url: {pages} fixture page(s), live fetch off"
+        return f"fetch_url: {pages} fixture page(s){citable}, live fetch off"
     hosts = ", ".join(sorted(fetch.live.allowlist)) or "none"
-    return f"fetch_url: {pages} fixture page(s), live fetch on (allowlist: {hosts})"
+    return f"fetch_url: {pages} fixture page(s){citable}, live fetch on (allowlist: {hosts})"
+
+
+def _pages_build(args: argparse.Namespace) -> int:
+    """``arp pages build``: write (or check) the page documents of a corpus.
+
+    Exit 0 when every page document is up to date (after writing, unless
+    ``--check``), 1 when the manifest is incomplete or, with ``--check``, a
+    document is missing or out of date, 2 on bad input.
+    """
+    manifest = _load_manifest(args.pages)
+    if isinstance(manifest, str):
+        return _fail(manifest)
+    if not args.corpus.is_dir():
+        return _fail(f"--corpus {args.corpus} is not a directory")
+    try:
+        report = build_page_documents(manifest, args.corpus, check=args.check)
+    except OSError as exc:
+        return _fail(f"cannot write page documents under {args.corpus}: {exc.strerror or exc}")
+    except UnicodeDecodeError as exc:  # an existing copy that is not UTF-8
+        return _fail(f"cannot read page documents under {args.corpus}: {exc}")
+    problems = [
+        *(f"page without a 'doc' entry: {url}" for url in report.undocumented),
+        *(f"page with no text: {url}" for url in report.empty),
+        *(f"orphan page document (no page names it): {rel}" for rel in report.orphans),
+        *(f"out of date: {rel} (run without --check)" for rel in report.outdated),
+    ]
+    for line in problems:
+        print(f"arp: {line}", file=sys.stderr)
+    for rel in report.written:
+        print(f"wrote {rel}")
+    if report.ok:
+        print(
+            f"{len(manifest)} page document(s) up to date in {args.corpus}"
+            + ("; rebuild the index" if report.written else "")
+        )
+    return 0 if report.ok else 1
 
 
 def _task(
@@ -239,7 +297,7 @@ def _run(args: argparse.Namespace) -> int:
         verifier = CitationVerifier(backend)
     else:
         verifier = AcceptAll()
-    fetch = _load_fetch(args)
+    fetch = _load_fetch(args, backend)
     if isinstance(fetch, str):
         return _fail(fetch)
     if backend is None:
@@ -369,7 +427,9 @@ def build_parser() -> argparse.ArgumentParser:
             "With --pages DIR (a fixture-page folder with pages.json) the run gets "
             f"fetch_url over those pages; live fetch is off unless {LIVE_FETCH_ENV}=true, "
             f"and then only for hosts in {ALLOWLIST_ENV}. Fetched pages are untrusted "
-            "data and not yet citable. "
+            "data; with --index, pages whose pages.json entry names a 'doc' are served "
+            "from that indexed document and can be cited (see 'arp pages build'); live "
+            "pages never can. "
             "Exit status: 0 answered, 1 any other end, 2 bad input."
         ),
     )
@@ -440,6 +500,28 @@ def build_parser() -> argparse.ArgumentParser:
         help=f"trace file to create (default: {DEFAULT_TRACE_DIR}/<run-id>.jsonl)",
     )
     run.set_defaults(handler=_run)
+
+    pages = commands.add_parser("pages", help="fixture pages as corpus documents")
+    pages_commands = pages.add_subparsers(dest="pages_command", metavar="COMMAND")
+    build = pages_commands.add_parser(
+        "build",
+        help="write each fixture page's text into a corpus as pages/<slug>.txt",
+        description=(
+            "Write the html_to_text text of every page in DIR/pages.json to "
+            "CORPUS/<doc> (the entry's 'doc', pages/<slug>.txt), so the pages are "
+            "indexed with the corpus and fetch_url can serve them as citable "
+            "documents. Fails when a page has no 'doc' or a pages/ file in the corpus "
+            "is named by no page. Rebuild the index afterwards. "
+            "Exit status: 0 up to date, 1 incomplete or (--check) out of date, 2 bad input."
+        ),
+    )
+    build.add_argument("--pages", type=Path, required=True, metavar="DIR", help="page folder")
+    build.add_argument("--corpus", type=Path, required=True, metavar="CORPUS", help="corpus root")
+    build.add_argument(
+        "--check", action="store_true", help="write nothing; fail if a document is out of date"
+    )
+    build.set_defaults(handler=_pages_build)
+    pages.set_defaults(help_parser=pages)
 
     trace = commands.add_parser("trace", help="inspect run traces")
     trace_commands = trace.add_subparsers(dest="trace_command", metavar="COMMAND")

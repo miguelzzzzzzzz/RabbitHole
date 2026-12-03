@@ -212,13 +212,17 @@ class FetchConfig(_Record):
     ``fixture_pages`` counts the fixture map's pages and ``fixtures_sha256``
     is a digest of the whole map (normalized URL and HTML of every page, see
     `agentic_research.tools.fetch.FetchUrlTool.fixtures_sha256`), so two traces
-    with the same digest had the same fixture pages to serve. ``live`` is the
+    with the same digest had the same fixture pages to serve.
+    ``page_documents`` counts the fixture pages served from (and citable as)
+    corpus documents (ADR-0007 amendment, 2026-12-03; 0 in traces written
+    before it). ``live`` is the
     ``ARP_ALLOW_LIVE_FETCH`` switch and ``live_allowlist`` the sorted host or
     ``host:port`` entries; a live page is not pinned by any digest.
     """
 
     fixture_pages: Annotated[int, Field(ge=0)]
     fixtures_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    page_documents: Annotated[int, Field(ge=0)] = 0
     live: bool
     live_allowlist: list[str]
 

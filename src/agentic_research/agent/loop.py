@@ -77,11 +77,12 @@ every provider call the policy reports and every tool attempt; `run` is the
 same loop without returning the trace.
 When the registry's ``fetch_url`` is the built-in `FetchUrlTool`, the run
 span also gets a ``fetch_config`` event (`fetch_config`: fixture page count
-and digest, live-fetch switch and host allowlist, read when the run starts);
+and digest, how many pages are citable corpus documents, live-fetch switch
+and host allowlist, read when the run starts);
 a custom tool registered under that name gets none.
 A tool step whose evidence result returned spans the policy was not shown in
 full (passages dropped from a cut ``search_corpus`` observation, a truncated
-``read_document`` slice, a result with no observation;
+``read_document`` or citable ``fetch_url`` slice, a result with no observation;
 `agentic_research.agent.evidence`) gets an ``evidence_dropped_truncated``
 step event with ``tool``, ``shown`` and ``dropped`` counts and a ``reason``
 (``truncated`` or ``no_observation``; ADR-0004), so a trace shows when and
@@ -554,6 +555,7 @@ def fetch_config(registry: ToolRegistry) -> FetchConfig | None:
     return FetchConfig(
         fixture_pages=len(tool.fixture_urls),
         fixtures_sha256=tool.fixtures_sha256,
+        page_documents=tool.page_documents,
         live=tool.live.enabled,
         live_allowlist=sorted(tool.live.allowlist),
     )

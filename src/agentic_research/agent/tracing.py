@@ -13,8 +13,8 @@ Span layout:
   A task with a per-task allowlist adds ``task_allowlists`` at 0 s right
   after it (``tools`` and ``urls``, each a sorted list or null). A run
   whose registry has the built-in ``fetch_url`` then gets ``fetch_config``
-  at 0 s (`FetchConfig`: fixture page count and digest, live switch and
-  host allowlist).
+  at 0 s (`FetchConfig`: fixture page count and digest, citable page
+  documents, live switch and host allowlist).
   ``budget_exhausted`` and ``abstained`` runs carry an event naming the
   budget kind or the abstain reason, because the v1 run span has no field
   for them.

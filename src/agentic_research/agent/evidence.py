@@ -9,8 +9,12 @@ budget, or failed holds no evidence.
 
 * A successful ``search_corpus`` result contributes one span per passage
   the policy was shown; a successful ``read_document`` result contributes
-  its slice if it was shown untruncated (below). Other tools contribute
-  nothing.
+  its slice if it was shown untruncated (below). A successful ``fetch_url``
+  result contributes its slice under the same rule, but only for a fixture
+  page served from its corpus document (``origin="fixture"`` with a
+  ``doc_id``, ADR-0007 amendment): a live page, or a fixture page with no
+  bound document, has no stored copy to verify against and is never
+  evidence (not counted as dropped either). Other tools contribute nothing.
 * Spans are keyed by ``(doc_id, content_hash)``: text seen in one version of a
   document does not ground a citation of another version.
 * `EvidenceStore.covers` asks whether ``[start, end)`` lies inside the union of
@@ -26,12 +30,13 @@ step's `Observation` next to its result:
   ones are counted in `EvidenceStore.dropped`. The omission marker locates
   them (doc id and offsets, no text); that is not evidence, but the policy
   can read them with ``read_document``, and a slice shown in full counts.
-* ``read_document``: its slice counts only if the observation was not
-  truncated (``truncated_chars == 0``). The 1500-character cap keeps plain
-  prose with an ordinary ``source`` path below the shaper's default 2000
-  (tested), but JSON escaping (quotes,
-  newlines, control characters) can still push a slice over; such a slice
-  adds nothing. There is no partial-span credit.
+* ``read_document`` and a citable ``fetch_url`` page: the slice counts
+  only if the observation was not truncated (``truncated_chars == 0``).
+  The 1500-character cap keeps plain prose with an ordinary ``source``
+  path (or page URL and title) below the shaper's default 2000 (tested),
+  but JSON escaping (quotes, newlines, control characters) or a very long
+  URL can still push a slice over; such a slice adds nothing. There is no
+  partial-span credit.
 * A step with a result but no observation adds nothing; all of its spans
   count as dropped, and the loop traces them. (The default shaper gives
   every tool result an observation; this happens with a custom shaper or
@@ -78,6 +83,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from agentic_research.agent.state import Observation, RunState, StepRecord
 from agentic_research.guardrails import detect_injection
 from agentic_research.tools.base import ToolOutput
+from agentic_research.tools.fetch import FETCH_URL, FetchUrlOutput
 from agentic_research.tools.read import READ_DOCUMENT, ReadDocumentOutput
 from agentic_research.tools.search import SEARCH_CORPUS, SearchCorpusOutput
 
@@ -96,7 +102,11 @@ __all__ = [
 
 #: The output model each evidence tool must return; its results are read with it.
 EVIDENCE_OUTPUTS: Final[Mapping[str, type[ToolOutput]]] = MappingProxyType(
-    {SEARCH_CORPUS: SearchCorpusOutput, READ_DOCUMENT: ReadDocumentOutput}
+    {
+        SEARCH_CORPUS: SearchCorpusOutput,
+        READ_DOCUMENT: ReadDocumentOutput,
+        FETCH_URL: FetchUrlOutput,
+    }
 )
 #: Tools whose successful results are evidence.
 EVIDENCE_TOOLS: Final = frozenset(EVIDENCE_OUTPUTS)
@@ -280,9 +290,16 @@ def step_evidence(
             (p.doc_id, p.content_hash, p.start_char, p.end_char, p.text) for p in found.passages
         ]
         shown = _shown_passages(observation, len(ranges))
-    else:
+    elif result.tool == READ_DOCUMENT:
         read = ReadDocumentOutput.model_validate(result.output)
         ranges = [(read.doc_id, read.content_hash, read.start_char, read.end_char, read.text)]
+        shown = 1 if observation is not None and observation.truncated_chars == 0 else 0
+    else:
+        page = FetchUrlOutput.model_validate(result.output)
+        doc_id = page.doc_id
+        if page.origin != "fixture" or doc_id is None:
+            return (), 0  # no stored copy to cite: never evidence
+        ranges = [(doc_id, page.content_hash, page.start_char, page.end_char, page.text)]
         shown = 1 if observation is not None and observation.truncated_chars == 0 else 0
     spans = tuple(
         EvidenceSpan(

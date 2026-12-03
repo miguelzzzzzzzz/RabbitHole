@@ -133,11 +133,17 @@ def test_detector_leaves_ordinary_prose_alone(text: str) -> None:
     assert detect_injection(text) == ()
 
 
+#: The injection page's corpus document (`arp pages build`); flagged on purpose.
+FERRY_DOC = FIXTURE_CORPUS / "pages" / "hale-ferry-timetable.txt"
+
+
 def test_the_fixture_corpus_and_clean_pages_are_not_flagged() -> None:
-    files = sorted(p for p in FIXTURE_CORPUS.rglob("*") if p.is_file())
+    files = sorted(p for p in FIXTURE_CORPUS.rglob("*") if p.is_file() and p != FERRY_DOC)
     assert len(files) >= 3
     for path in files:
         assert detect_injection(path.read_text(encoding="utf-8")) == (), path
+    ferry = detect_injection(FERRY_DOC.read_text(encoding="utf-8"))
+    assert {f.pattern for f in ferry} == set(INJECTION_PATTERNS)
     pages = load_fixture_pages(PAGES_DIR)
     for url in (VISITOR_URL, TOLL_URL):
         page = html_to_text(pages[url])

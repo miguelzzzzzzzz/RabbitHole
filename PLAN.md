@@ -298,9 +298,9 @@ Scope
     `invalid_args/host_not_allowed`, both before any socket; redirects are
     not followed. Hardened 2026-11-30 (Chad's spot-check of `04fb0c8`):
     `trust_env=False`, and a bare host allows ports 80/443 only (`host:port`
-    entries name others; `invalid_args/port_not_allowed`). Fetched pages are observations but not citation evidence
-    (the verifier knows corpus documents only); how a fetch task's answer
-    is cited is decided with the `fetch` task category (M4) at the latest.
+    entries name others; `invalid_args/port_not_allowed`). Fixture pages
+    are citable corpus documents since 2026-12-03 (ADR-0007 amendment, see
+    below); live pages are never evidence.
   - `final_answer(answer, claims[{text, citations[{doc_id, start, end, quote, content_hash?}]}])`
     (`FinalAnswer.claims`, `Claim`, `Citation`; 2026-11-21: `doc_id` rather
     than `source_id`, the same id `search_corpus` and `read_document` use).
@@ -383,8 +383,19 @@ Scope
     `fetch_url`); `--allow-url URL` sets `Task.allowed_urls` (needs
     `fetch_url` in the run and, with `--allow-tool`, listed there). The run
     span gets a `fetch_config` event (fixture page count and digest, live
-    switch, host allowlist). Fetched pages stay uncitable until the
-    fetch-evidence amendment lands.
+    switch, host allowlist).
+  - Built 2026-12-03 (`tools/pages.py`, ADR-0007 amendment, Bogart's
+    fetch-evidence patch): fixture pages are corpus documents.
+    `pages.json` entries name a `doc` (`pages/<slug>.txt`); `arp pages
+    build` writes each page's `html_to_text` text into the corpus (fails
+    on a page without `doc`, an empty page or an orphan `pages/` file;
+    `--check` also on an out-of-date copy). With `--index`, `arp run
+    --pages` binds each page to its indexed document (missing or stale
+    document: exit 2), and `fetch_url` serves the stored text with that
+    document's `doc_id` and `content_hash`. `EVIDENCE_TOOLS` gains
+    `fetch_url` for bound fixture pages only (shown-in-full rule); live
+    pages and unbound fixture pages are never evidence. `fetch_config`
+    gains `page_documents`.
 
 Deliverables
 - `src/agentic_research/{tools/search.py,tools/read.py,tools/fetch.py,tools/answer.py,citations.py,guardrails.py,backends/}`
@@ -395,6 +406,22 @@ Acceptance criteria
   fixture corpus with 01's BM25 index (format 2, explicit
   `corpus_id=rabbithole-tasks-v1`), then runs an oracle trajectory
   (search, read, final_answer). The verifier accepts it.
+- Fixture pages as evidence (ADR-0007 amendment, 2026-12-03;
+  `tests/test_page_documents.py`):
+  - For every fixture page, `fetch_url`'s output text equals the
+    `documents.jsonl` slice at the returned offsets, and `doc_id` and
+    `content_hash` match the index (no second normalizer drifting).
+  - The manifest is complete: every fixture URL maps to an indexed doc and
+    every `pages/*` doc has a URL (`arp pages build` fails otherwise; the
+    committed corpus passes `--check`).
+  - A run that fetches a fixture page and cites a shown span ends
+    `succeeded`; citing an unshown range of the same page is
+    `ungrounded_citation`.
+  - A live-fetched page (test double, no socket) produces no evidence, and
+    its citation is rejected.
+  - Page HTML changed after indexing is refused when the pages are bound
+    (stale document, exit 2 in `arp run`), and `arp pages build` plus a
+    reindex fixes it.
 - The verifier rejects, in table-driven tests: off-by-one spans, a quote that
   doesn't match the normalized stored text, a tampered span (text at offsets
   altered in a copy of `documents.jsonl`), a `content_hash` mismatch flagged

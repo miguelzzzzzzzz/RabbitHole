@@ -281,8 +281,8 @@ def _write_index(tmp_path: Path, index: object, files: Mapping[str, str] | None 
     [
         ([], "must hold a 'pages' list"),
         ({"pages": {}}, "must hold a 'pages' list"),
-        ({"pages": [{"url": VISITOR_URL}]}, "exactly 'url' and 'file'"),
-        ({"pages": ["x"]}, "exactly 'url' and 'file'"),
+        ({"pages": [{"url": VISITOR_URL}]}, "need 'url' and 'file'"),
+        ({"pages": ["x"]}, "need 'url' and 'file'"),
         ({"pages": [{"url": 1, "file": "a.html"}]}, "must be strings"),
         ({"pages": [{"url": "ftp://x.example/", "file": "a.html"}]}, "only http and https"),
         ({"pages": [{"url": VISITOR_URL, "file": "missing.html"}]}, "is not a file under"),

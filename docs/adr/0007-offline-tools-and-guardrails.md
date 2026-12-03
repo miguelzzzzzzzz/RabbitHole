@@ -129,9 +129,62 @@ per-task allowlists from the PLAN:
   `live_allowlist`. Two traces with the same digest had the same
   fixture pages to serve; a live page is not pinned by anything. A separate event,
   so v1 readers still accept the trace.
-- Fetched pages are still not citation evidence: with `--index` the citation
-  verifier rejects a citation of a fetched page as `invalid_citation`
-  (tested). Making fixture pages citable (Bogart's fetch-evidence patch) is
-  the next M3 item.
+- Fetched pages were still not citation evidence at this point; the
+  2026-12-03 amendment below makes fixture pages citable.
 - Tests never inherit the live-fetch variables from the shell (an autouse
   fixture clears them).
+
+## Amendment (2026-12-03): fixture pages are citable corpus documents
+Proposed by Bogart (M3 fetch-evidence patch, 2026-11-28). Why: every other
+task category requires "every claim cited, every citation valid"
+(ADR-0004, 2026-11-22). Grading `fetch` tasks on the answer alone would make
+them the one place an uncited answer counts as success, and `injection`
+tasks need page citations to show whether the agent cites the honest part of
+a page and ignores the injected text.
+- **Fixture pages are corpus documents.** A `pages.json` entry may name a
+  `doc` (`pages/<slug>.txt`, a lowercase slug). `arp pages build --pages DIR
+  --corpus CORPUS` writes each page's `html_to_text` text (plus a final
+  newline) to `CORPUS/<doc>`; the corpus is then indexed with CitationNeeded
+  like any fixture, so the page's `doc_id` is
+  `sha256("<corpus_id>:pages/<slug>.txt")[:16]`. The build fails (exit 1,
+  nothing written) when a page has no `doc`, a page has no text, or a file
+  under `CORPUS/pages/` is named by no page; `--check` writes nothing and
+  also fails when a document is missing or out of date. The committed
+  fixture corpus holds the three pages, and a test runs the check on it.
+  The manifest stays `tests/fixtures/pages/pages.json` (it now carries the
+  `doc` entries); M4 moves it next to the task files when they land.
+- **One source of truth for page text.** With `--index`, `arp run --pages`
+  binds every page to its indexed document (`tools.pages.bind_page_documents`)
+  before the run: the document must exist in the corpus, and its stored
+  text must equal CitationNeeded's `normalize_text` of the page's current
+  `html_to_text` text. A missing document, or HTML changed after indexing
+  (a stale document), is bad input (exit 2: rebuild the page documents and
+  the index). A manifest that names a `doc` for some pages but not all is
+  refused; one with no `doc` entries binds nothing (fetch-only runs, pages
+  not citable). `fetch_url` then serves a bound page from the stored text in
+  `documents.jsonl`, not a fresh `html_to_text` run, and returns that
+  document's `doc_id` and `content_hash` with offsets into it
+  (`FetchUrlOutput.doc_id`, `None` for live pages and unbound fixture
+  pages). The title still comes from the HTML (it is not cited).
+- **Evidence.** A fully shown slice of a bound fixture page is evidence,
+  like a `read_document` slice: `EVIDENCE_TOOLS` gains `fetch_url`, read for
+  `origin="fixture"` with a `doc_id` only, under the same shown-in-full rule
+  (a truncated observation grounds nothing and is counted as dropped).
+- **Live fetches are never evidence.** There is no stored copy to verify
+  against: a live result adds no span (and is not counted as dropped), and
+  a citation of it is `invalid_citation` (unknown `doc_id`); the step's
+  output says `origin: "live"`. Snapshotting live pages to make them citable
+  is out of scope.
+- **Untrusted data is unchanged.** Page text is still wrapped in the
+  untrusted-data envelope and run through the injection detector; a cited
+  span of the injection fixture page keeps its `injection_ranges`, and
+  `EvidenceStore.injected_overlapping` tells a citation of the honest text
+  from one of the injected text (tested). Being citable does not make page
+  text trusted.
+- The run span's `fetch_config` event gains `page_documents` (how many
+  fixture pages are bound; defaults to 0, so earlier traces still read),
+  and `arp run` prints `(N citable)` on its `fetch_url:` line.
+- Adding the page documents to the fixture corpus changes its BM25
+  statistics; one test that assumed every omitted passage of a k=10 search
+  fits in the omission marker now checks the leading-locators rule instead
+  (the exact layout is unit-tested in `test_agent_observations.py`).

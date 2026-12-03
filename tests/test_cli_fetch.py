@@ -136,6 +136,7 @@ def test_the_trace_records_the_fetch_configuration(tmp_path: Path) -> None:
     assert events[1].attributes == {
         "fixture_pages": 3,
         "fixtures_sha256": expected,
+        "page_documents": 0,
         "live": False,
         "live_allowlist": [],
     }
@@ -201,11 +202,12 @@ def test_bad_pages_exit_2_before_any_trace(
     assert not out.exists()
 
 
-def test_fetched_pages_are_not_citable_yet(
+def test_citing_a_page_under_a_made_up_doc_id_is_invalid(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # With a corpus the citation verifier is on; a fetched page is no corpus
-    # document, so citing it is invalid_citation (documented, ADR-0007).
+    # With a corpus the pages are bound to their indexed documents (citable,
+    # see test_page_documents.py), but a citation must use the doc_id fetch_url
+    # returned: an unknown doc_id is invalid_citation (ADR-0007 amendment).
     index = build_index(FIXTURE_CORPUS, tmp_path / "index", FIXTURE_CORPUS_ID)
     page = html_to_text((PAGES_DIR / "velmora-visitor-centre.html").read_text(encoding="utf-8"))
     quote = "It opened in 1986, on the bridge's 75th anniversary."
@@ -230,7 +232,7 @@ def test_fetched_pages_are_not_citable_yet(
     )
     assert code == 1
     stdout = capsys.readouterr().out
-    assert "verifier: citations" in stdout and "fetch_url: 3 fixture page(s)" in stdout
+    assert "verifier: citations" in stdout and "fetch_url: 3 fixture page(s) (3 citable)" in stdout
     trace = read_trace(out)
     rejected = [a for name, a in _step_events(trace) if name == "answer_rejected"]
     assert len(rejected) == 1 and rejected[0]["reason"] == "invalid_citation"

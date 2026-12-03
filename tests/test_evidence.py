@@ -419,12 +419,22 @@ async def test_nothing_past_the_cut_of_a_k10_search_counts(backend: SearchBacken
     assert obs.shown_passages is not None
     shown = obs.shown_passages
     assert 0 < shown < len(passages)
-    # The marker locates every omitted passage (no text), best first.
-    assert obs.text.endswith(
-        f"...[{len(passages) - shown} passages omitted; {LOCATOR_HINT}: "
-        + ", ".join(f"({p.doc_id}, {p.start_char}, {p.end_char})" for p in passages[shown:])
-        + "]"
+    # The marker locates the omitted passages (no text), best first: as many
+    # as fit, then "+N more" (the exact layout is tested in test_agent_observations).
+    omitted = passages[shown:]
+    head = f"...[{len(omitted)} passages omitted"
+    marker = obs.text[obs.text.rindex(head) :]
+    listed = re.findall(r"\(([0-9a-f]{16}), (\d+), (\d+)\)", marker)
+    assert (
+        listed == [(p.doc_id, str(p.start_char), str(p.end_char)) for p in omitted][: len(listed)]
     )
+    if not listed:
+        assert marker == head + "]"
+    elif len(listed) < len(omitted):
+        assert marker.startswith(f"{head}; {LOCATOR_HINT}: (")
+        assert marker.endswith(f", +{len(omitted) - len(listed)} more]")
+    else:
+        assert marker.startswith(f"{head}; {LOCATOR_HINT}: (") and marker.endswith(")]")
     assert len(obs.text) <= 2000
     store = EvidenceStore.from_state(state)
     assert [(s.doc_id, s.start_char, s.end_char) for s in store.spans] == [

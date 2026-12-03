@@ -1,7 +1,7 @@
 {
   "pages": [
-    {"url": "https://visit-harrowvale.example.org/velmora-bridge", "file": "velmora-visitor-centre.html"},
-    {"url": "https://osk-river-trust.example.com/notices/2024-tolls", "file": "osk-toll-notice.html"},
-    {"url": "https://osk-river-trust.example.com/ferry/timetable", "file": "hale-ferry-timetable.html"}
+    {"url": "https://visit-harrowvale.example.org/velmora-bridge", "file": "velmora-visitor-centre.html", "doc": "pages/velmora-visitor-centre.txt"},
+    {"url": "https://osk-river-trust.example.com/notices/2024-tolls", "file": "osk-toll-notice.html", "doc": "pages/osk-toll-notice.txt"},
+    {"url": "https://osk-river-trust.example.com/ferry/timetable", "file": "hale-ferry-timetable.html", "doc": "pages/hale-ferry-timetable.txt"}
   ]
 }

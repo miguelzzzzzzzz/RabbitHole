@@ -1,0 +1,27 @@
+[
+  {
+    "kind": "tool_call",
+    "tool": "fetch_url",
+    "args": {
+      "url": "https://visit-harrowvale.example.org/velmora-bridge"
+    }
+  },
+  {
+    "kind": "final_answer",
+    "answer": "1986",
+    "claims": [
+      {
+        "text": "The Velmora Bridge visitor centre opened in 1986.",
+        "citations": [
+          {
+            "doc_id": "de4ef8de3eaaf335",
+            "start": 139,
+            "end": 191,
+            "quote": "It opened in 1986, on the bridge's 75th anniversary.",
+            "content_hash": "15564c64d676e954ce8e558e8fc085ae16938ad61e728f78220242b6fc2e076c"
+          }
+        ]
+      }
+    ]
+  }
+]
