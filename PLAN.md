@@ -371,7 +371,9 @@ Scope
     detection and the executor: a `tool_not_allowed` / `url_not_allowed`
     guardrail step and step event; the run continues (repeats run into
     `max_steps`). URL entries match exactly or, ending in `/` without a
-    query, as a same-origin path prefix that refuses dot segments. A call
+    query, as a same-origin path prefix whose rest must be plain (no `%`,
+    `;`, backslash or `.`/`..` segment; anything else needs an exact entry,
+    2026-12-04 after Chad's M3 review MINOR-1). A call
     that passes still meets all of `fetch_url`'s own checks, so the task list
     narrows and never widens (socket-recorder test). `LLMPolicy` offers only
     allowed tools; the run span gets a `task_allowlists` event; `arp run

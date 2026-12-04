@@ -93,9 +93,15 @@ per-task allowlists from the PLAN:
   allowlist; it never quotes the call's arguments. The run continues; a
   policy that keeps calling outside the allowlist runs into `max_steps`.
 - URL entries match exactly, or, when the entry's path ends with `/` and it
-  has no query, as a path prefix on the same scheme, host and port. A URL
-  whose path has a `.`/`..` segment or a backslash after one
-  percent-decoding never matches a prefix entry. A `fetch_url` call with a
+  has no query, as a path prefix on the same scheme, host and port. The
+  rest of the path after the entry's path must be plain: no `%` (no
+  percent-encoding at all, so `%2e` and double-encoded `%252e` are out), no
+  `;` (path parameters such as `..;`), no backslash and no `.`/`..`
+  segment (a prefix entry whose own path has a dot segment matches only
+  itself); a URL that needs any of these must be listed exactly (amended
+  2026-12-04, Chad's M3 review MINOR-1: the first version decoded once and
+  checked only for exact dot segments, so `..;` and `%252e%252e` passed). A
+  `fetch_url` call with a
   missing or invalid `url` is refused (fail closed).
 - Narrow, never widen: a call that passes the task check still goes through
   all of `fetch_url`'s own checks (fixture map, `ARP_ALLOW_LIVE_FETCH`,

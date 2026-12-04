@@ -169,6 +169,28 @@ PREFIX = "https://example.org/docs/"
         (PREFIX, "https://example.org/docs/./a", False),
         (PREFIX, "https://example.org/docs/..%5cadmin", False),
         (PREFIX, "https://example.org/docs/a..b/c.d", True),  # dots inside a segment are fine
+        # The rest after a prefix entry must be plain (Chad's M3 MINOR-1): no "%", ";" or
+        # backslash and no dot segment, whatever a server might decode or strip.
+        (PREFIX, "https://example.org/docs/..;/admin", False),  # path parameter after ".."
+        (PREFIX, "https://example.org/docs/.;/admin", False),
+        (PREFIX, "https://example.org/docs/%252e%252e/admin", False),  # double-encoded
+        (PREFIX, "https://example.org/docs/%2e;/admin", False),
+        (PREFIX, "https://example.org/docs/%2E%2E/admin", False),
+        (PREFIX, "https://example.org/docs/a/%2e%2e/%2e%2e/admin", False),
+        (PREFIX, "https://example.org/docs/a%2fb", False),  # encoded "/"
+        (PREFIX, "https://example.org/docs/a%20b.html", False),  # any encoding: list it exactly
+        (PREFIX, "https://example.org/docs/a;v=1", False),
+        (PREFIX, "https://example.org/docs/a\\b", False),  # a literal backslash
+        (PREFIX, "https://example.org/docs/a/..", False),
+        (PREFIX, "https://example.org/docs/a/.", False),
+        (PREFIX, "https://example.org/docs//admin", True),  # an empty segment stays inside
+        (PREFIX, "https://example.org/docs/a?q=%2e%2e;x", True),  # the query is not the path
+        ("https://example.org/docs/a%20b.html", "https://example.org/docs/a%20b.html", True),
+        ("https://example.org/docs/..;/admin", "https://example.org/docs/..;/admin", True),
+        ("https://example.org/a%20b/", "https://example.org/a%20b/c.html", True),  # entry as listed
+        ("https://example.org/a%20b/", "https://example.org/a%20b/%2e%2e/x", False),
+        ("https://example.org/a/../", "https://example.org/a/../x", False),  # dots in the entry
+        ("https://example.org/a/../", "https://example.org/a/../", True),  # equal: exact
         ("https://example.org/docs/?v=1", "https://example.org/docs/a", False),  # query: exact
         ("https://example.org/docs/?v=1", "https://example.org/docs/?v=1", True),
         ("https://example.org/", "https://example.org/any/path?x=1", True),  # the origin
@@ -383,15 +405,20 @@ async def test_a_task_url_allowlist_never_widens_the_tool_policy(
 async def test_an_allowed_live_url_is_fetched_when_the_tool_policy_allows_it_too() -> None:
     recorder = _Recorder()
     task = Task(question=QUESTION, allowed_urls=(f"https://{LIVE_HOST}/",))
+    rests = ("../x", "..;/x", "%252e%252e/x", "%2e;/x")
+    escapes = [f"https://{LIVE_HOST}/{rest}" for rest in rests]
     state = await _loop(
-        [_fetch(LIVE_URL), _fetch(f"https://{LIVE_HOST}/../x"), GiveUp(reason="done")],
+        [_fetch(LIVE_URL), *(_fetch(url) for url in escapes), GiveUp(reason="done")],
         _live_tool(recorder),
     ).run(task)
     assert recorder.requests == [LIVE_URL]
     assert state.steps[0].result is not None and state.steps[0].result.error is None
-    # A dot segment never matches a prefix entry: refused before the tool.
-    assert state.steps[1].guardrail is not None
-    assert state.steps[1].guardrail.code == URL_NOT_ALLOWED
+    # A dot segment, path parameter or encoding after a prefix entry never matches it:
+    # refused before the tool, so none of these reaches the (live) transport.
+    for step in state.steps[1 : 1 + len(escapes)]:
+        assert step.guardrail is not None
+        assert step.guardrail.code == URL_NOT_ALLOWED
+        assert step.result is None
 
 
 async def test_repeated_refused_calls_run_into_max_steps_not_loop_detection() -> None:

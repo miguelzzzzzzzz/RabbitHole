@@ -125,7 +125,8 @@ other tools are refused before they run (each names a tool of the run).
 also gives it live fetch, and without either the run has no `fetch_url`. An
 unclear `ARP_ALLOW_LIVE_FETCH` value or a malformed allowlist entry is bad
 input (exit 2), never a guess. `--allow-url URL` (repeatable) gives the task
-a URL allowlist (exact, or a `/`-ending path prefix on the same origin); it
+a URL allowlist (exact, or a `/`-ending path prefix on the same origin
+whose rest has no `%`, `;`, backslash or `.`/`..` segment); it
 only narrows what `fetch_url` would fetch and needs a run with `fetch_url`.
 With `--index` too, every page whose `pages.json` entry names a `doc`
 (`pages/<slug>.txt`, written into the corpus by `arp pages build`) is

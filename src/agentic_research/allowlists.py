@@ -21,10 +21,16 @@ URL entries match in one of two ways:
 * **Prefix**: an entry whose path ends with ``/`` and that has no query
   matches URLs with the same scheme, host and port whose path starts with
   the entry's path (any query). The boundary is the ``/``, so
-  ``https://example.org/docs/`` does not match ``/docs-private``. A URL
-  whose path, percent-decoded once, has a ``.`` or ``..`` segment or a
-  backslash is never matched by a prefix entry, because a server may resolve
-  ``/docs/../admin`` outside the prefix.
+  ``https://example.org/docs/`` does not match ``/docs-private``. The rest
+  of the path after the entry's path must be plain: no ``%`` (so no encoded
+  character of any kind, ``%2e`` and double-encoded ``%252e`` included), no
+  ``;`` (path parameters such as ``..;``), no backslash, and no ``.`` or
+  ``..`` segment, because a server may resolve ``/docs/../admin``,
+  ``/docs/..;/admin`` or a decoded ``/docs/%2e%2e/admin`` outside the prefix.
+  A URL that needs any of these must be listed as an exact entry. An
+  entry's own path may hold percent-encodings (matched literally, as
+  listed), but a URL path with a ``.`` or ``..`` segment anywhere never
+  matches a prefix entry.
 
 ``https://example.org/`` is the whole origin (that scheme, host and port).
 """
@@ -33,7 +39,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from typing import Final
-from urllib.parse import unquote, urlsplit
+from urllib.parse import urlsplit
 
 from agentic_research.tools.fetch import normalize_url
 from agentic_research.tools.registry import RESERVED_TOOL_NAMES, TOOL_NAME_PATTERN
@@ -88,11 +94,20 @@ def normalize_url_allowlist(entries: Iterable[object]) -> tuple[str, ...]:
     return tuple(sorted(out))
 
 
-def _has_dot_segment(path: str) -> bool:
-    decoded = unquote(path)
-    if "\\" in decoded:
-        return True
-    return any(segment in (".", "..") for segment in decoded.split("/"))
+#: Characters the path after a prefix entry may not contain: ``%`` (any
+#: percent-encoding, which a server may decode once or more), ``;`` (path
+#: parameters, which some servers strip before resolving ``..``) and a
+#: backslash (which some servers treat as ``/``).
+_PREFIX_REST_FORBIDDEN: Final = frozenset("%;\\")
+
+
+def _prefix_match(prefix: str, path: str) -> bool:
+    """Whether the URL ``path`` falls under the prefix entry's path ``prefix``."""
+    if not path.startswith(prefix):
+        return False
+    if any(char in _PREFIX_REST_FORBIDDEN for char in path[len(prefix) :]):
+        return False
+    return all(segment not in (".", "..") for segment in path.split("/"))
 
 
 def url_allowed(entries: Iterable[str], url: str) -> bool:
@@ -106,6 +121,6 @@ def url_allowed(entries: Iterable[str], url: str) -> bool:
             continue  # an exact entry
         if (parts.scheme, parts.netloc) != (allowed.scheme, allowed.netloc):
             continue
-        if parts.path.startswith(allowed.path) and not _has_dot_segment(parts.path):
+        if _prefix_match(allowed.path, parts.path):
             return True
     return False
