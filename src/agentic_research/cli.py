@@ -334,7 +334,12 @@ def _run(args: argparse.Namespace) -> int:
 
     corpus = None
     if backend is not None:
-        corpus = CorpusConfig(corpus_id=backend.corpus_id, retrieval=backend.mode)
+        corpus = CorpusConfig(
+            corpus_id=backend.corpus_id,
+            retrieval=backend.mode,
+            index_fingerprint=backend.index_fingerprint,
+            index_format_version=backend.index_format_version,
+        )
     traced = asyncio.run(
         loop.run_traced(
             task,

@@ -398,6 +398,14 @@ Scope
     `fetch_url` for bound fixture pages only (shown-in-full rule); live
     pages and unbound fixture pages are never evidence. `fetch_config`
     gains `page_documents`.
+  - Built 2026-12-05 (Chad's M3 review MINOR-2): `run_config.corpus`
+    records `index_fingerprint` + `index_format_version` (digest of the
+    index's `index.json` and `documents.jsonl` bytes), and `fetch_config`
+    records `pages_sha256` (URL, `doc_id`, title and served-text hash per
+    fixture page) instead of the raw-HTML `fixtures_sha256`. Two builds of
+    one corpus share the fingerprint; one extra document changes it; a
+    markup-only page edit changes neither digest. The M4 suite check
+    (`corpus_mismatch`) lands with MINOR-3.
 
 Deliverables
 - `src/agentic_research/{tools/search.py,tools/read.py,tools/fetch.py,tools/answer.py,citations.py,guardrails.py,backends/}`

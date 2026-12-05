@@ -49,6 +49,7 @@ from agentic_research.tools.fetch import (
 )
 from agentic_research.tools.pages import (
     PAGE_DOCS_DIR,
+    PageBuildReport,
     bind_page_documents,
     build_page_documents,
     page_document_text,
@@ -759,3 +760,46 @@ def test_the_readme_cited_page_example_runs(
     stdout = capsys.readouterr().out
     assert "verifier: citations" in stdout and "answer: 1986" in stdout
     assert read_trace(out).run.status == "answered"
+
+
+# --- fingerprints: a markup-only page edit pins nothing new (Chad's M3 MINOR-2) ------
+
+
+def _rebuilt(
+    tmp_path: Path, old: str, new: str
+) -> tuple[RagEngineBackend, FetchUrlTool, PageBuildReport]:
+    """Edit the Velmora page HTML, rebuild page docs and the index, bind the pages."""
+    pages_dir = _copy_pages(tmp_path)
+    html = pages_dir / "velmora-visitor-centre.html"
+    source = html.read_text(encoding="utf-8")
+    assert old in source
+    html.write_text(source.replace(old, new), encoding="utf-8")
+    corpus = tmp_path / "corpus"
+    shutil.copytree(FIXTURE_CORPUS, corpus)
+    edited = load_page_manifest(pages_dir)
+    report = build_page_documents(edited, corpus)
+    assert report.ok
+    backend = RagEngineBackend(
+        build_index(corpus, tmp_path / "index", FIXTURE_CORPUS_ID), corpus_id=FIXTURE_CORPUS_ID
+    )
+    return backend, _tool(edited, backend), report
+
+
+def test_a_markup_only_page_edit_keeps_both_fingerprints(
+    tmp_path: Path, manifest: tuple[FixturePage, ...], backend: RagEngineBackend
+) -> None:
+    rebuilt, tool, report = _rebuilt(
+        tmp_path, "<p>It opened in 1986", '<p class="note"><!-- c --><em>It opened</em> in 1986'
+    )
+    assert report.written == [] and len(report.unchanged) == len(manifest)
+    assert rebuilt.index_fingerprint == backend.index_fingerprint
+    assert tool.pages_sha256 == _tool(manifest, backend).pages_sha256
+
+
+def test_a_page_text_edit_changes_both_fingerprints(
+    tmp_path: Path, manifest: tuple[FixturePage, ...], backend: RagEngineBackend
+) -> None:
+    rebuilt, tool, report = _rebuilt(tmp_path, "It opened in 1986", "It opened in 1987")
+    assert report.written == [VELMORA_DOC]
+    assert rebuilt.index_fingerprint != backend.index_fingerprint
+    assert tool.pages_sha256 != _tool(manifest, backend).pages_sha256

@@ -137,8 +137,9 @@ says how many pages are citable. `arp pages build` fails (exit 1) when a
 page has no `doc` or a `pages/` file in the corpus is named by no page, and
 with `--check` when a copy is missing or out of date.
 The run span records the fetch setup in a `fetch_config` event (fixture page
-count, a digest of the page map, how many pages are citable, the live switch
-and host allowlist).
+count, `pages_sha256`: a digest of the URL, `doc_id`, title and text each
+fixture page serves, so markup-only HTML edits keep it; how many pages are
+citable, the live switch and host allowlist).
 `--provider scripted` replays a script through the LLM policy and
 `--provider oracle` follows a JSON list of actions (`--trajectory FILE`,
 with `--question`); neither calls a model, and local and hosted providers
@@ -152,6 +153,8 @@ printed and recorded in the trace: the run span's `run_config` event holds
 the verifier (`citations` and `accept-all` are reserved for the built-in
 `CitationVerifier` and `AcceptAll` classes; any other verifier, a subclass
 included, is `custom:<module>.<qualname>`), the corpus id and retrieval mode,
+the index `format_version` and `index_fingerprint` (a digest of the index's
+`index.json` and `documents.jsonl`; two builds of the same corpus share it),
 the retry seed, the step timeout and every budget limit, and `arp trace
 show` prints it as the run's `config:` line. Traces written before
 2026-11-24 have no such event (`config: not recorded`). An accepted answer

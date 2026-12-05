@@ -536,17 +536,19 @@ class FetchUrlTool:
         return len(self._documents)
 
     @property
-    def fixtures_sha256(self) -> str:
-        """A digest of the fixture map: equal digests mean the same URLs and HTML.
+    def pages_sha256(self) -> str:
+        """A digest of what the fixture pages serve: equal digests, same pages shown.
 
-        SHA-256 of the compact JSON list of ``[normalized URL, SHA-256 of the
-        page's UTF-8 HTML]`` pairs sorted by URL (an empty map has a digest too).
+        SHA-256 of the compact JSON list of ``[normalized URL, doc_id or null,
+        title, SHA-256 of the served text]`` per fixture page, sorted by URL
+        (an empty map has a digest too). Markup that changes neither the title
+        nor the text leaves it unchanged; a bound page counts its stored text.
         """
-        pairs = sorted(
-            (url, hashlib.sha256(html.encode("utf-8", "surrogatepass")).hexdigest())
-            for url, html in self._pages.items()
-        )
-        blob = json.dumps(pairs, separators=(",", ":"), ensure_ascii=True)
+        rows = []
+        for url in sorted(self._pages):
+            fetched = self._fixture(url)
+            rows.append([url, fetched.doc_id, fetched.page.title, fetched.page.content_hash])
+        blob = json.dumps(rows, separators=(",", ":"), ensure_ascii=True)
         return hashlib.sha256(blob.encode("ascii")).hexdigest()
 
     @property
@@ -582,18 +584,22 @@ class FetchUrlTool:
             text=page.text[args.start : end],
         )
 
+    def _fixture(self, url: str) -> _Fetched:
+        """The fixture page at ``url`` (a key of ``self._pages``) as served."""
+        page = html_to_text(self._pages[url])
+        document = self._documents.get(url)
+        if document is None:
+            return _Fetched("fixture", page)
+        # One source of truth: the indexed text, so offsets match what citations slice.
+        return _Fetched("fixture", ExtractedPage(page.title, document.text), document.doc_id)
+
     async def _page(self, url: str) -> _Fetched:
         cached = self._cache.get(url)
         if cached is not None:
             return cached
         result: _Fetched
-        document = self._documents.get(url)
-        if document is not None:
-            # One source of truth: the indexed text, so offsets match what citations slice.
-            title = html_to_text(self._pages[url]).title
-            result = _Fetched("fixture", ExtractedPage(title, document.text), document.doc_id)
-        elif url in self._pages:
-            result = _Fetched("fixture", html_to_text(self._pages[url]))
+        if url in self._pages:
+            result = self._fixture(url)
         elif not self._live.enabled:
             raise _failure(
                 ErrorClass.INVALID_ARGS,

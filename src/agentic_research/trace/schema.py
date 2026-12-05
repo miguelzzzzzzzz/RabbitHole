@@ -181,7 +181,7 @@ TASK_ALLOWLISTS_EVENT: Final = "task_allowlists"
 
 #: Run-span event (at 0 s, after ``run_config`` and any ``task_allowlists``) on
 #: runs whose registry has the built-in ``fetch_url`` tool: attributes are a
-#: `FetchConfig` (fixture page count and digest, live-fetch switch and host
+#: `FetchConfig` (fixture page count and served-pages digest, live-fetch switch and host
 #: allowlist). A separate event for the same reason as ``task_allowlists``.
 FETCH_CONFIG_EVENT: Final = "fetch_config"
 
@@ -199,20 +199,46 @@ CITATION_VERIFIER: Final = "citations"
 RetrievalMode = Literal["lexical", "hybrid"]
 
 
+_SHA256: Final = r"^[0-9a-f]{64}$"
+
+
 class CorpusConfig(_Record):
-    """The corpus a run's research tools searched."""
+    """The corpus a run's research tools searched.
+
+    ``index_fingerprint`` pins the index the run searched and cited
+    (`agentic_research.backends.rag_engine.index_fingerprint`: format version,
+    ``index.json`` and ``documents.jsonl`` bytes) and ``index_format_version``
+    is its ``format_version`` (Chad's M3 review MINOR-2, 2026-12-05). Both are
+    set for every `RagEngineBackend` run and both are ``None`` in traces
+    written before them (or with another backend); one without the other is
+    invalid. Two traces with equal fingerprints searched the same stored
+    documents; the retrieval mode is not part of it.
+    """
 
     corpus_id: str = Field(min_length=1, max_length=200)
     retrieval: RetrievalMode
+    index_fingerprint: str | None = Field(default=None, pattern=_SHA256)
+    index_format_version: Annotated[int, Field(ge=1)] | None = None
+
+    @model_validator(mode="after")
+    def _check_fingerprint(self) -> Self:
+        if (self.index_fingerprint is None) != (self.index_format_version is None):
+            raise ValueError("index_fingerprint and index_format_version go together")
+        return self
 
 
 class FetchConfig(_Record):
     """How a run's ``fetch_url`` was set up: the attributes of ``fetch_config``.
 
-    ``fixture_pages`` counts the fixture map's pages and ``fixtures_sha256``
-    is a digest of the whole map (normalized URL and HTML of every page, see
-    `agentic_research.tools.fetch.FetchUrlTool.fixtures_sha256`), so two traces
-    with the same digest had the same fixture pages to serve.
+    ``fixture_pages`` counts the fixture map's pages and ``pages_sha256`` is a
+    digest of what ``fetch_url`` serves for them (normalized URL, corpus
+    ``doc_id`` or null, title and the SHA-256 of the served text of every
+    page, see `agentic_research.tools.fetch.FetchUrlTool.pages_sha256`), so
+    two traces with the same digest could be shown the same fixture pages.
+    A markup-only HTML edit that leaves every title and text alone keeps it
+    (Chad's M3 review MINOR-2, 2026-12-05). Traces written before it carry
+    ``fixtures_sha256`` instead (a digest of the raw HTML, which changed with
+    any markup edit); exactly one of the two is set.
     ``page_documents`` counts the fixture pages served from (and citable as)
     corpus documents (ADR-0007 amendment, 2026-12-03; 0 in traces written
     before it). ``live`` is the
@@ -221,10 +247,17 @@ class FetchConfig(_Record):
     """
 
     fixture_pages: Annotated[int, Field(ge=0)]
-    fixtures_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    pages_sha256: str | None = Field(default=None, pattern=_SHA256)
+    fixtures_sha256: str | None = Field(default=None, pattern=_SHA256)
     page_documents: Annotated[int, Field(ge=0)] = 0
     live: bool
     live_allowlist: list[str]
+
+    @model_validator(mode="after")
+    def _check_digest(self) -> Self:
+        if (self.pages_sha256 is None) == (self.fixtures_sha256 is None):
+            raise ValueError("need exactly one of pages_sha256 and fixtures_sha256 (legacy)")
+        return self
 
 
 class ConfiguredBudgets(_Record):

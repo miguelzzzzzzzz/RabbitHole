@@ -194,3 +194,29 @@ a page and ignores the injected text.
   statistics; one test that assumed every omitted passage of a k=10 search
   fits in the omission marker now checks the leading-locators rule instead
   (the exact layout is unit-tested in `test_agent_observations.py`).
+
+## Implementation note (2026-12-05, corpus and page fingerprints; Chad's M3 review MINOR-2)
+
+- `fetch_config` no longer records `fixtures_sha256` (raw HTML), which
+  changed with any markup edit and so would split a suite whose pages
+  serve the same text. It records `pages_sha256`: SHA-256 over the sorted
+  `[normalized URL, doc_id or null, title, SHA-256 of the served text]` row
+  of every fixture page (`FetchUrlTool.pages_sha256`), i.e. what
+  `fetch_url` can show. A bound page counts its stored document text, an
+  unbound page its `html_to_text` text. This is a digest of the resolved
+  `pages.json` map rather than of the manifest file's bytes: file names and
+  whitespace in `pages.json` do not change what is served, while an unbound
+  page's text does, and the raw manifest would not pin it. Traces written
+  before carry `fixtures_sha256`; `FetchConfig` reads either, never both.
+- `run_config.corpus` gains `index_fingerprint` and `index_format_version`
+  (`RagEngineBackend.index_fingerprint`): SHA-256 over the format version
+  and the SHA-256 of the `index.json` and `documents.jsonl` bytes, read
+  before and after loading (an index that changes meanwhile is refused).
+  Two builds of the same corpus give the same fingerprint; one extra
+  document, a one-character text edit or other chunking (chunk count in
+  `index.json`) give another; a markup-only page edit rebuilt through
+  `arp pages build` keeps both digests (tested). Chunk files and vectors
+  are not hashed. The retrieval mode is not part of the fingerprint.
+- The M4 gate comparing both across a suite (`corpus_mismatch`) is part of
+  MINOR-3 (PLAN M4 agreed rules).
+

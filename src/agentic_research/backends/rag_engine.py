@@ -10,6 +10,15 @@ service or ``answer`` command:
 * Every stored document must belong to the expected ``corpus_id``; RabbitHole
   always names the corpus explicitly and never relies on CitationNeeded's
   folder-name fallback.
+* The backend fingerprints the index it loaded (`index_fingerprint`): a
+  SHA-256 over the format version and the SHA-256 of the exact bytes of
+  ``index.json`` and ``documents.jsonl``, read before and after loading
+  (an index that changes while it loads is refused). Equal fingerprints mean
+  the same stored documents (text, ``content_hash``, offsets) and the same
+  index manifest (embedder, chunk count, BM25 parameters); the chunk files and
+  vectors are not hashed, so this pins the corpus a run could cite, not
+  every retrieval score. Runs record it in ``run_config.corpus`` (Chad's M3
+  review MINOR-2), and the M4 gate compares it across a suite.
 * Hits go through the same payload as ``rag-engine search --json`` and are read
   by `parse_search_payload`, so the adapter gates on ``schema_version``, not on
   ``rag_engine.__version__``.
@@ -22,6 +31,7 @@ index it runs offline.
 
 from __future__ import annotations
 
+import hashlib
 import json
 from collections.abc import Mapping
 from pathlib import Path
@@ -40,13 +50,28 @@ from agentic_research.backends.base import (
     validate_search_args,
 )
 
-__all__ = ["REQUIRED_INDEX_FORMAT", "RagEngineBackend", "RetrievalMode"]
+__all__ = ["REQUIRED_INDEX_FORMAT", "RagEngineBackend", "RetrievalMode", "index_fingerprint"]
 
 #: CitationNeeded index format with corpus-scoped doc ids and ``documents.jsonl``.
 REQUIRED_INDEX_FORMAT: Final = 2
 
 RetrievalMode = Literal["lexical", "hybrid"]
 _MODES: Final = ("lexical", "hybrid")
+
+_MANIFEST: Final = "index.json"
+_DOCUMENTS: Final = "documents.jsonl"
+
+
+def index_fingerprint(format_version: int, manifest: bytes, documents: bytes) -> str:
+    """SHA-256 of the compact, key-sorted JSON of the format version and the
+    SHA-256 of the ``index.json`` and ``documents.jsonl`` bytes."""
+    record = {
+        "format_version": format_version,
+        _MANIFEST: hashlib.sha256(manifest).hexdigest(),
+        _DOCUMENTS: hashlib.sha256(documents).hexdigest(),
+    }
+    blob = json.dumps(record, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(blob.encode("ascii")).hexdigest()
 
 
 class RagEngineBackend:
@@ -58,12 +83,15 @@ class RagEngineBackend:
         if mode not in _MODES:
             raise ValueError(f"unknown retrieval mode {mode!r}; expected one of {_MODES}")
         path = Path(index_dir)
-        _check_format(path)
+        before = _index_bytes(path)
         try:
             dense, lexical = load_index(path)
             documents = load_documents(path)
         except (OSError, ValueError) as exc:
             raise BackendError(f"cannot load index {path}: {exc}") from exc
+        if _index_bytes(path) != before:
+            raise BackendError(f"index {path} changed while it was loading; load it again")
+        self._fingerprint = index_fingerprint(REQUIRED_INDEX_FORMAT, *before)
         foreign = sorted({doc.corpus_id for doc in documents} - {corpus_id})
         if foreign:
             raise BackendError(
@@ -90,6 +118,16 @@ class RagEngineBackend:
     def mode(self) -> RetrievalMode:
         return self._mode
 
+    @property
+    def index_format_version(self) -> int:
+        """The loaded index's ``format_version`` (always `REQUIRED_INDEX_FORMAT`)."""
+        return REQUIRED_INDEX_FORMAT
+
+    @property
+    def index_fingerprint(self) -> str:
+        """`index_fingerprint` of the index as loaded (see the module docstring)."""
+        return self._fingerprint
+
     def search(self, query: str, k: int, filters: Mapping[str, str] | None = None) -> list[Passage]:
         validate_search_args(query, k)
         hits = self._retriever.retrieve(query, k, dict(filters) if filters else None)
@@ -109,11 +147,15 @@ class RagEngineBackend:
             raise UnknownDocumentError(doc_id) from None
 
 
-def _check_format(path: Path) -> None:
-    """Refuse anything but a format-2 index before handing it to CitationNeeded."""
-    manifest_path = path / "index.json"
+def _index_bytes(path: Path) -> tuple[bytes, bytes]:
+    """The ``index.json`` and ``documents.jsonl`` bytes of a format-2 index.
+
+    Refuses anything but a format-2 index before handing it to CitationNeeded.
+    """
+    manifest_path = path / _MANIFEST
     try:
-        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        raw = manifest_path.read_bytes()
+        manifest = json.loads(raw.decode("utf-8"))
     except FileNotFoundError:
         raise BackendError(f"not a CitationNeeded index directory: {path}") from None
     except (OSError, ValueError) as exc:
@@ -124,3 +166,8 @@ def _check_format(path: Path) -> None:
             f"index {path} has format_version {version!r}; RabbitHole needs format "
             f"{REQUIRED_INDEX_FORMAT} (rebuild it with CitationNeeded v1.0.0 `rag-engine index`)"
         )
+    try:
+        documents = (path / _DOCUMENTS).read_bytes()
+    except OSError as exc:
+        raise BackendError(f"cannot load index {path}: {exc}") from exc
+    return raw, documents

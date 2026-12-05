@@ -276,7 +276,7 @@ class TraceRecorder:
             }
             events.append(SpanEvent(name=TASK_ALLOWLISTS_EVENT, at_s=0.0, attributes=allowlists))
         if fetch is not None:
-            attributes = fetch.model_dump(mode="json")
+            attributes = fetch.model_dump(mode="json", exclude_none=True)
             events.append(SpanEvent(name=FETCH_CONFIG_EVENT, at_s=0.0, attributes=attributes))
         error: SpanError | None = None
         detail = state.detail or ""

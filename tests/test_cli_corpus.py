@@ -124,6 +124,10 @@ def test_an_oracle_run_over_the_index_is_verified_and_answers(
         FIXTURE_CORPUS_ID,
         mode,
     )
+    # The index fingerprint pins the documents the run could cite (MINOR-2).
+    loaded = RagEngineBackend(index_dir, corpus_id=FIXTURE_CORPUS_ID)
+    assert config.corpus.index_fingerprint == loaded.index_fingerprint
+    assert config.corpus.index_format_version == 2
     output = tools[0].output
     assert output is not None and output["corpus_id"] == FIXTURE_CORPUS_ID
     passages = output["passages"]

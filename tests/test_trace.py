@@ -20,6 +20,8 @@ from agentic_research.trace import (
     SCHEMA_VERSION,
     BudgetLimits,
     BudgetUsage,
+    CorpusConfig,
+    FetchConfig,
     ParseFailure,
     ProviderCallSpan,
     RunConfig,
@@ -708,3 +710,43 @@ def test_write_trace_failure_keeps_old_file_and_no_temp(
         write_trace(trace, path)
     assert path.read_text() == "old"
     assert sorted(p.name for p in tmp_path.iterdir()) == ["run.jsonl"]
+
+
+# --- corpus and fetch fingerprints (Chad's M3 review MINOR-2) -----------------
+
+FINGERPRINT = "ab" * 32
+
+
+def test_corpus_config_records_the_index_fingerprint_and_format_together() -> None:
+    pinned = CorpusConfig(
+        corpus_id="c", retrieval="lexical", index_fingerprint=FINGERPRINT, index_format_version=2
+    )
+    assert CorpusConfig.model_validate(pinned.model_dump(mode="json")) == pinned
+    legacy = CorpusConfig.model_validate({"corpus_id": "c", "retrieval": "lexical"})
+    assert legacy.index_fingerprint is None and legacy.index_format_version is None
+    for half in ({"index_fingerprint": FINGERPRINT}, {"index_format_version": 2}):
+        with pytest.raises(ValidationError, match="go together"):
+            CorpusConfig.model_validate({"corpus_id": "c", "retrieval": "lexical", **half})
+    for bad in ({"index_fingerprint": "AB" * 32}, {"index_format_version": 0}):
+        with pytest.raises(ValidationError):
+            CorpusConfig.model_validate(
+                {
+                    "corpus_id": "c",
+                    "retrieval": "lexical",
+                    "index_fingerprint": FINGERPRINT,
+                    "index_format_version": 2,
+                    **bad,
+                }
+            )
+
+
+def test_fetch_config_takes_exactly_one_pages_digest() -> None:
+    base: dict[str, Any] = {"fixture_pages": 1, "live": False, "live_allowlist": []}
+    new = FetchConfig.model_validate({**base, "pages_sha256": FINGERPRINT})
+    assert new.fixtures_sha256 is None
+    # Traces written before 2026-12-05 carry the raw-HTML digest; they still read.
+    legacy = FetchConfig.model_validate({**base, "fixtures_sha256": FINGERPRINT})
+    assert legacy.pages_sha256 is None and legacy.page_documents == 0
+    for digests in ({}, {"pages_sha256": FINGERPRINT, "fixtures_sha256": FINGERPRINT}):
+        with pytest.raises(ValidationError, match="exactly one"):
+            FetchConfig.model_validate({**base, **digests})

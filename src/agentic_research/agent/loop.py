@@ -554,7 +554,7 @@ def fetch_config(registry: ToolRegistry) -> FetchConfig | None:
         return None
     return FetchConfig(
         fixture_pages=len(tool.fixture_urls),
-        fixtures_sha256=tool.fixtures_sha256,
+        pages_sha256=tool.pages_sha256,
         page_documents=tool.page_documents,
         live=tool.live.enabled,
         live_allowlist=sorted(tool.live.allowlist),

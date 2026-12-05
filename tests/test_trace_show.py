@@ -197,3 +197,34 @@ def test_run_config_is_the_config_line_not_an_event() -> None:
         "step_timeout=2.5  tool_calls_per_tool=3  repairs=0",
         '  event abstained {"reason":"r"} @0.000s',
     ]
+
+
+def test_the_config_line_shows_a_short_index_fingerprint() -> None:
+    corpus = CorpusConfig(
+        corpus_id="c",
+        retrieval="lexical",
+        index_fingerprint="0123456789ab" + "f" * 52,
+        index_format_version=2,
+    )
+    config = RunConfig(
+        verifier="citations",
+        corpus=corpus,
+        seed=0,
+        step_timeout_s=None,
+        budgets=ConfiguredBudgets(),
+    )
+    event = SpanEvent(name=RUN_CONFIG_EVENT, at_s=0.0, attributes=config.model_dump(mode="json"))
+    run = RunSpan(
+        span_id="run",
+        start_s=0.0,
+        end_s=0.0,
+        question="q",
+        provider="p",
+        status=RunStatus.ABSTAINED,
+        events=[event],
+    )
+    lines = format_trace(Trace(header=HEADER, spans=[run])).splitlines()
+    assert (
+        "  config: verifier=citations  corpus=c (lexical, index v2 0123456789ab)  seed=0"
+        in (lines[-1])
+    )

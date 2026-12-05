@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 
 from agentic_research.agent.loop import fetch_config
+from agentic_research.backends.base import StoredDocument, sha256_hex
 from agentic_research.cli import main
 from agentic_research.tools.builtin import default_registry, research_registry
 from agentic_research.tools.calculator import CalculatorTool
@@ -131,11 +132,11 @@ def test_the_trace_records_the_fetch_configuration(tmp_path: Path) -> None:
     assert code == 0
     events = read_trace(out).run.events
     assert [e.name for e in events] == [RUN_CONFIG_EVENT, FETCH_CONFIG_EVENT]
-    expected = FetchUrlTool(load_fixture_pages(PAGES_DIR)).fixtures_sha256
+    expected = FetchUrlTool(load_fixture_pages(PAGES_DIR)).pages_sha256
     assert events[1].at_s == 0.0
     assert events[1].attributes == {
         "fixture_pages": 3,
-        "fixtures_sha256": expected,
+        "pages_sha256": expected,
         "page_documents": 0,
         "live": False,
         "live_allowlist": [],
@@ -408,22 +409,75 @@ def test_allow_tool_and_allow_url_together(tmp_path: Path) -> None:
     }
 
 
-# --- fetch_config / fixtures_sha256 --------------------------------------------------------
+# --- fetch_config / pages_sha256 -----------------------------------------------------------
 
 
-def test_fixtures_digest_is_order_free_and_content_sensitive() -> None:
+def _markup_only(html: str) -> str:
+    """``html`` with markup changes only: attributes, a comment, a span, a style rule."""
+    return (
+        html.replace("<p>", '<p class="lead" data-x="1">')
+        .replace("<h1>", "<!-- redesign --><h1 id='top'>")
+        .replace("It opened in 1986", "<span>It opened</span> in 1986")
+        .replace("font-family: serif;", "font-family: sans-serif; color: navy;")
+        + "\n\n"
+    )
+
+
+def test_pages_digest_is_order_free_and_tracks_the_served_pages() -> None:
     pages = load_fixture_pages(PAGES_DIR)
-    digest = FetchUrlTool(pages).fixtures_sha256
-    assert FetchUrlTool(dict(reversed(list(pages.items())))).fixtures_sha256 == digest
+    digest = FetchUrlTool(pages).pages_sha256
+    assert FetchUrlTool(dict(reversed(list(pages.items())))).pages_sha256 == digest
     # Equivalent URL spellings normalize to the same key, so the same digest.
     respelled = {u.replace("https://", "HTTPS://"): h for u, h in pages.items()}
-    assert FetchUrlTool(respelled).fixtures_sha256 == digest
-    changed = {**pages, VELMORA_URL: pages[VELMORA_URL] + " "}
-    assert FetchUrlTool(changed).fixtures_sha256 != digest
+    assert FetchUrlTool(respelled).pages_sha256 == digest
     fewer = {u: h for u, h in pages.items() if u != TOLL_URL}
-    assert FetchUrlTool(fewer).fixtures_sha256 != digest
-    empty = FetchUrlTool().fixtures_sha256
-    assert len(empty) == 64 and empty not in (digest, FetchUrlTool(fewer).fixtures_sha256)
+    assert FetchUrlTool(fewer).pages_sha256 != digest
+    empty = FetchUrlTool().pages_sha256
+    assert len(empty) == 64 and empty not in (digest, FetchUrlTool(fewer).pages_sha256)
+
+
+def test_a_markup_only_html_edit_keeps_the_pages_digest() -> None:
+    pages = load_fixture_pages(PAGES_DIR)
+    restyled = _markup_only(pages[VELMORA_URL])
+    assert restyled != pages[VELMORA_URL]
+    assert html_to_text(restyled) == html_to_text(pages[VELMORA_URL])
+    digest = FetchUrlTool(pages).pages_sha256
+    assert FetchUrlTool({**pages, VELMORA_URL: restyled}).pages_sha256 == digest
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("It opened in 1986", "It opened in 1987"),  # served text
+        ("<title>Velmora Bridge", "<title>Velmora Crossing"),  # title, text unchanged
+        ("<template><p>", "<div><p>"),  # hidden text made visible
+    ],
+)
+def test_a_title_or_text_edit_changes_the_pages_digest(old: str, new: str) -> None:
+    pages = load_fixture_pages(PAGES_DIR)
+    edited = pages[VELMORA_URL].replace(old, new)
+    assert edited != pages[VELMORA_URL]
+    digest = FetchUrlTool(pages).pages_sha256
+    assert FetchUrlTool({**pages, VELMORA_URL: edited}).pages_sha256 != digest
+
+
+def test_the_pages_digest_counts_a_bound_pages_doc_id_and_stored_text() -> None:
+    html = load_fixture_pages(PAGES_DIR)[VELMORA_URL]
+    text = html_to_text(html).text
+    unbound = FetchUrlTool({VELMORA_URL: html}).pages_sha256
+
+    def stored(doc_id: str, body: str) -> StoredDocument:
+        return StoredDocument(
+            doc_id=doc_id, source="pages/v.txt", content_hash=sha256_hex(body), text=body
+        )
+
+    def bound(document: StoredDocument) -> str:
+        return FetchUrlTool({VELMORA_URL: html}, documents={VELMORA_URL: document}).pages_sha256
+
+    same_text = bound(stored("0123456789abcdef", text))
+    assert same_text != unbound  # the doc_id is part of what is served
+    assert bound(stored("fedcba9876543210", text)) != same_text
+    assert bound(stored("0123456789abcdef", text + " ")) != same_text
 
 
 def test_fetch_config_reads_the_registrys_builtin_fetch_url() -> None:
@@ -433,7 +487,7 @@ def test_fetch_config_reads_the_registrys_builtin_fetch_url() -> None:
     config = fetch_config(default_registry(fetch=tool))
     assert config == FetchConfig(
         fixture_pages=1,
-        fixtures_sha256=tool.fixtures_sha256,
+        pages_sha256=tool.pages_sha256,
         live=True,
         live_allowlist=["a.example:8080", "b.example"],
     )

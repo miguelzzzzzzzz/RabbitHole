@@ -112,7 +112,13 @@ def _config(config: RunConfig | None, max_chars: int) -> str:
     if config.corpus is None:
         corpus = "none"
     else:
-        corpus = f"{_one_line(config.corpus.corpus_id, max_chars)} ({config.corpus.retrieval})"
+        corpus = f"{_one_line(config.corpus.corpus_id, max_chars)} ({config.corpus.retrieval}"
+        if config.corpus.index_fingerprint is not None:
+            corpus += (
+                f", index v{config.corpus.index_format_version} "
+                f"{config.corpus.index_fingerprint[:12]}"
+            )
+        corpus += ")"
     budgets = config.budgets
     return (
         f"verifier={_one_line(config.verifier, max_chars)}  corpus={corpus}  "

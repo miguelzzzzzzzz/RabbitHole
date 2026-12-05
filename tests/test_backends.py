@@ -20,7 +20,9 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 from rag_engine.cli import main as rag_engine_main
+from rag_engine.config import ChunkingConfig
 from rag_engine.models import make_doc_id as rag_engine_make_doc_id
+from rag_engine.retrieval.index_store import load_documents
 
 from agentic_research.backends import (
     SUPPORTED_SEARCH_SCHEMA_VERSION,
@@ -34,10 +36,12 @@ from agentic_research.backends import (
     parse_search_payload,
     sha256_hex,
 )
+from agentic_research.backends import rag_engine as rag_engine_module
 from agentic_research.backends.rag_engine import (
     REQUIRED_INDEX_FORMAT,
     RagEngineBackend,
     RetrievalMode,
+    index_fingerprint,
 )
 from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID, build_index
 
@@ -459,3 +463,107 @@ def test_fixture_empty_document_has_no_passages_but_is_stored() -> None:
     backend = FixtureSearchBackend("unit", {"empty.txt": ""})
     assert backend.search("anything", 3) == []
     assert backend.document(make_doc_id("unit", "empty.txt")).text == ""
+
+
+# --- index fingerprint (Chad's M3 review MINOR-2) ----------------------------
+
+
+def _corpus_copy(tmp_path: Path) -> Path:
+    corpus = tmp_path / "corpus"
+    _copy_index(FIXTURE_CORPUS, corpus)
+    return corpus
+
+
+def test_index_fingerprint_is_the_documented_digest() -> None:
+    manifest, documents = b'{"format_version": 2}', b'{"doc_id": "x"}\n'
+    record = {
+        "documents.jsonl": hashlib.sha256(documents).hexdigest(),
+        "format_version": 2,
+        "index.json": hashlib.sha256(manifest).hexdigest(),
+    }
+    blob = json.dumps(record, separators=(",", ":")).encode("ascii")
+    assert index_fingerprint(2, manifest, documents) == hashlib.sha256(blob).hexdigest()
+    assert index_fingerprint(3, manifest, documents) != index_fingerprint(2, manifest, documents)
+    assert index_fingerprint(2, manifest + b" ", documents) != index_fingerprint(
+        2, manifest, documents
+    )
+
+
+def test_two_builds_of_one_corpus_share_a_fingerprint(index_dir: Path, tmp_path: Path) -> None:
+    first = RagEngineBackend(index_dir, corpus_id=FIXTURE_CORPUS_ID)
+    rebuilt = build_index(_corpus_copy(tmp_path), tmp_path / "rebuilt", FIXTURE_CORPUS_ID)
+    second = RagEngineBackend(rebuilt, corpus_id=FIXTURE_CORPUS_ID, mode="hybrid")
+    assert first.index_format_version == second.index_format_version == REQUIRED_INDEX_FORMAT
+    assert len(first.index_fingerprint) == 64
+    # Same documents and manifest from another folder: the mode is not part of it.
+    assert second.index_fingerprint == first.index_fingerprint
+    manifest = (index_dir / "index.json").read_bytes()
+    documents = (index_dir / "documents.jsonl").read_bytes()
+    assert first.index_fingerprint == index_fingerprint(2, manifest, documents)
+
+
+def test_an_index_with_one_extra_document_has_another_fingerprint(
+    index_dir: Path, tmp_path: Path
+) -> None:
+    # Chad's MINOR-2 probe: the same corpus plus one document.
+    corpus = _corpus_copy(tmp_path)
+    (corpus / "places" / "osk-delta.md").write_text(
+        "# Osk Delta\n\nThe Osk meets the sea at the delta town of Brannock.\n", encoding="utf-8"
+    )
+    extra = build_index(corpus, tmp_path / "extra", FIXTURE_CORPUS_ID)
+    base = RagEngineBackend(index_dir, corpus_id=FIXTURE_CORPUS_ID)
+    other = RagEngineBackend(extra, corpus_id=FIXTURE_CORPUS_ID)
+    assert other.index_fingerprint != base.index_fingerprint
+
+
+def test_a_one_character_document_edit_changes_the_fingerprint(
+    index_dir: Path, tmp_path: Path
+) -> None:
+    corpus = _corpus_copy(tmp_path)
+    doc = corpus / "bridges" / "velmora-bridge.md"
+    doc.write_text(doc.read_text(encoding="utf-8").replace("1911", "1912"), encoding="utf-8")
+    edited = build_index(corpus, tmp_path / "edited", FIXTURE_CORPUS_ID)
+    base = RagEngineBackend(index_dir, corpus_id=FIXTURE_CORPUS_ID)
+    assert RagEngineBackend(edited, corpus_id=FIXTURE_CORPUS_ID).index_fingerprint != (
+        base.index_fingerprint
+    )
+
+
+def test_other_chunking_of_the_same_documents_changes_the_fingerprint(
+    index_dir: Path, tmp_path: Path
+) -> None:
+    coarse = build_index(
+        FIXTURE_CORPUS,
+        tmp_path / "coarse",
+        FIXTURE_CORPUS_ID,
+        ChunkingConfig(chunk_size=256, chunk_overlap=0, min_chunk_tokens=0),
+    )
+    assert (coarse / "documents.jsonl").read_bytes() == (index_dir / "documents.jsonl").read_bytes()
+    base = RagEngineBackend(index_dir, corpus_id=FIXTURE_CORPUS_ID)
+    assert RagEngineBackend(coarse, corpus_id=FIXTURE_CORPUS_ID).index_fingerprint != (
+        base.index_fingerprint
+    )
+
+
+def test_an_index_without_documents_jsonl_is_refused(index_dir: Path, tmp_path: Path) -> None:
+    copy = _copy_index(index_dir, tmp_path / "copy")
+    (copy / "documents.jsonl").unlink()
+    with pytest.raises(BackendError, match="cannot load index"):
+        RagEngineBackend(copy, corpus_id=FIXTURE_CORPUS_ID)
+
+
+def test_an_index_that_changes_while_loading_is_refused(
+    index_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    copy = _copy_index(index_dir, tmp_path / "copy")
+    real = load_documents
+
+    def load_then_append(path: Path) -> Any:
+        loaded = real(path)
+        with (copy / "documents.jsonl").open("a", encoding="utf-8") as handle:
+            handle.write("\n")
+        return loaded
+
+    monkeypatch.setattr(rag_engine_module, "load_documents", load_then_append, raising=True)
+    with pytest.raises(BackendError, match="changed while it was loading"):
+        RagEngineBackend(copy, corpus_id=FIXTURE_CORPUS_ID)
