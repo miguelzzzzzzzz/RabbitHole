@@ -364,6 +364,72 @@ async def test_oracle_search_read_answer_is_accepted(backend: SearchBackend) -> 
     assert require_citations_verified(traced.trace).verifier == "citations"
 
 
+class _StaleHits:
+    """A backend whose hits show an older text than its stored documents hold.
+
+    Offsets, ``doc_id`` and ``content_hash`` are the stored document's, only
+    ``text`` differs: the model is shown one text and the verifier checks
+    quotes against another (M3 review MINOR-5).
+    """
+
+    def __init__(self, inner: SearchBackend) -> None:
+        self._inner = inner
+
+    @property
+    def corpus_id(self) -> str:
+        return self._inner.corpus_id
+
+    def search(self, query: str, k: int, filters: Mapping[str, str] | None = None) -> list[Passage]:
+        return [
+            Passage.model_validate(
+                {**p.model_dump(), "text": p.text.replace("Ilse Tarkand", "Oskar Vennes")}
+            )
+            for p in self._inner.search(query, k, filters)
+        ]
+
+    def document(self, doc_id: str) -> StoredDocument:
+        return self._inner.document(doc_id)
+
+
+@pytest.mark.parametrize("stale", [False, True])
+async def test_hits_that_disagree_with_the_stored_text_are_never_evidence(
+    backend: SearchBackend, stale: bool
+) -> None:
+    citation = _designer_citation(backend)
+    search = ToolCall(tool="search_corpus", args={"query": "Velmora Bridge designed", "k": 3})
+    hits = backend.search("Velmora Bridge designed", 3)
+    # Precondition: a consistent hit covers the cited span, so search alone grounds it.
+    assert any(
+        p.doc_id == VELMORA_DOC_ID and p.start_char <= citation.start and citation.end <= p.end_char
+        for p in hits
+    )
+    served: SearchBackend = _StaleHits(backend) if stale else backend
+    loop = AgentLoop(
+        OraclePolicy([search, _answer(citation)]),
+        ToolExecutor(research_registry(served)),
+        Budgets(max_steps=3, max_repairs=0),
+        verifier=CitationVerifier(served),
+        run_id="r-stale-hits",
+    )
+    state = (await loop.run_traced(TASK)).state
+    if not stale:
+        assert state.terminal_label == "succeeded"
+        return
+    # Without the check this run ends `succeeded`: the stale hits' offsets ground
+    # a quote of the stored text the model was never shown.
+    first = state.steps[0].result
+    assert first is not None and first.error is not None
+    assert (first.error.error_class, first.error.reason) == (
+        ErrorClass.PERMANENT,
+        "backend_inconsistent",
+    )
+    assert EvidenceStore.from_state(state).spans == ()
+    verdict = state.steps[1].verdict
+    assert verdict is not None and not verdict.accepted
+    assert verdict.reason == UNGROUNDED_CITATION
+    assert state.terminal_label == "budget_exhausted:repairs"
+
+
 async def test_an_unread_citation_is_repaired_by_reading_it() -> None:
     backend = _fixture()
     citation = _designer_citation(backend)

@@ -11,7 +11,7 @@ unless they come from a committed report under `evals/results/`.
 | --- | --- | --- |
 | M1 | Scaffold, tool contracts, registry, calculator, trace schema, local runtime and tool-calling probe | done (2026-11-08; Chad re-check passed at `60e7ad9`) |
 | M2 | Agent loop, run state, budgets, timeouts/retries, scripted provider | done (2026-11-16; Chad re-check passed at `1200762`, N-1 fixed) |
-| M3 | Research tools on the project-01 retriever, citations, guardrails | done (2026-12-03; Chad's review passed at `46771f7`: 0 CRITICAL, 0 MAJOR, 5 MINOR, 4 OPTIONAL; MINOR-1 fixed 2026-12-04, MINOR-2/-3/-5 due before M4, MINOR-4 before M5) |
+| M3 | Research tools on the project-01 retriever, citations, guardrails | done (2026-12-03; Chad's review passed at `46771f7`: 0 CRITICAL, 0 MAJOR, 5 MINOR, 4 OPTIONAL; MINOR-1 fixed 2026-12-04, MINOR-2 2026-12-05, MINOR-5 2026-12-06; MINOR-3 due before M4, MINOR-4 before M5) |
 | M4 | Task suites, graders, eval runner, oracle and heuristic baselines | planned |
 | M5 | Local LLM policy (Qwen3-1.7B, default), call parsing/repair, optional hosted backend, record/replay, baseline run | planned |
 | M6 | Fault injection, failure taxonomy, baselines and ablations | planned |
@@ -406,6 +406,15 @@ Scope
     one corpus share the fingerprint; one extra document changes it; a
     markup-only page edit changes neither digest. The M4 suite check
     (`corpus_mismatch`) lands with MINOR-3.
+  - Built 2026-12-06 (Chad's M3 review MINOR-5): `search_corpus` checks
+    every hit against `backend.document(doc_id)` (same `doc_id`, `source`
+    and `content_hash`, and `passage.text` equals the stored text at its
+    offsets) before returning; any mismatch, or a hit naming a document the
+    backend does not have, fails the whole call as
+    `permanent/backend_inconsistent`, so no passage of it becomes evidence.
+    A run over a backend whose hits show an older text than its stored
+    documents would otherwise end `succeeded` citing stored text the model
+    was never shown (tested on all three backends).
 
 Deliverables
 - `src/agentic_research/{tools/search.py,tools/read.py,tools/fetch.py,tools/answer.py,citations.py,guardrails.py,backends/}`

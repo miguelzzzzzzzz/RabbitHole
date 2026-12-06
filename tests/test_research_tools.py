@@ -9,7 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -29,7 +29,12 @@ from agentic_research.probe import probe_registry
 from agentic_research.tools import ToolContext, ToolExecutor, ToolRegistry, ToolResult
 from agentic_research.tools.builtin import research_registry
 from agentic_research.tools.read import MAX_READ_CHARS, ReadDocumentOutput, ReadDocumentTool
-from agentic_research.tools.search import SearchCorpusArgs, SearchCorpusOutput, SearchCorpusTool
+from agentic_research.tools.search import (
+    SearchCorpusArgs,
+    SearchCorpusOutput,
+    SearchCorpusTool,
+    passage_mismatch,
+)
 from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID, build_index
 
 VELMORA = "bridges/velmora-bridge.md"
@@ -74,9 +79,11 @@ class _Probe:
         self.release = release
         self.finished = threading.Event()
         self.threads: list[int] = []
+        self.calls: list[str] = []
         self._inner = FixtureSearchBackend.from_directory(FIXTURE_CORPUS, FIXTURE_CORPUS_ID)
 
-    def _enter(self) -> None:
+    def _enter(self, method: str) -> None:
+        self.calls.append(method)
         self.threads.append(threading.get_ident())
         if self.release is not None:
             self.release.wait(5)
@@ -85,13 +92,13 @@ class _Probe:
 
     def search(self, query: str, k: int, filters: Mapping[str, str] | None = None) -> list[Passage]:
         try:
-            self._enter()
+            self._enter("search")
             return self._inner.search(query, k, filters)
         finally:
             self.finished.set()
 
     def document(self, doc_id: str) -> StoredDocument:
-        self._enter()
+        self._enter("document")
         return self._inner.document(doc_id)
 
 
@@ -172,7 +179,12 @@ async def test_search_and_read_run_off_the_event_loop_thread() -> None:
     assert (await _call(registry, "search_corpus", {"query": "bridge"})).ok
     read = {"doc_id": VELMORA_DOC_ID, "start": 0, "end": 10}
     assert (await _call(registry, "read_document", read)).ok
-    assert len(probe.threads) == 2
+    # search, the per-document consistency check (one lookup per distinct doc),
+    # then read's single lookup: all in worker threads, none on the loop thread.
+    assert probe.calls[0] == "search"
+    assert probe.calls[-1] == "document"
+    assert probe.calls.count("search") == 1
+    assert len(probe.threads) >= 3
     assert threading.get_ident() not in probe.threads
 
 
@@ -201,6 +213,192 @@ def test_research_registry_names() -> None:
     assert all(registry.get(name).idempotent for name in registry.names)
     for schema in registry.openai_schemas():
         jsonschema.Draft202012Validator.check_schema(schema["function"]["parameters"])
+
+
+# --- search_corpus: hits checked against the stored documents (M3 MINOR-5) ------
+
+PassageEdit = Callable[[Passage, StoredDocument], dict[str, Any]]
+DocumentEdit = Callable[[StoredDocument, SearchBackend], StoredDocument]
+
+
+def _edited_document(document: StoredDocument, backend: SearchBackend) -> StoredDocument:
+    # documents.jsonl rewritten after the search index was built: one character changed.
+    text = "#" + document.text[1:] if not document.text.startswith("#") else "@" + document.text[1:]
+    return StoredDocument(
+        doc_id=document.doc_id,
+        source=document.source,
+        content_hash=hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        text=text,
+    )
+
+
+def _other_document(document: StoredDocument, backend: SearchBackend) -> StoredDocument:
+    other = make_doc_id(FIXTURE_CORPUS_ID, VELMORA)
+    if other == document.doc_id:
+        other = make_doc_id(FIXTURE_CORPUS_ID, "people/ilse-tarkand.md")
+    return backend.document(other)
+
+
+class _Drifting:
+    """A backend whose hits can disagree with its own stored documents.
+
+    It wraps a real backend; ``passage_edit`` rewrites the hit at rank ``at``
+    (into another *valid* `Passage`, as a buggy or stale backend would return),
+    ``document_edit`` rewrites what ``document()`` returns, ``document_error``
+    makes ``document()`` raise.
+    """
+
+    def __init__(
+        self,
+        inner: SearchBackend,
+        *,
+        passage_edit: PassageEdit | None = None,
+        at: int = 1,
+        document_edit: DocumentEdit | None = None,
+        document_error: Exception | None = None,
+    ) -> None:
+        self._inner = inner
+        self.passage_edit = passage_edit
+        self.at = at
+        self.document_edit = document_edit
+        self.document_error = document_error
+        self.document_calls: list[str] = []
+
+    @property
+    def corpus_id(self) -> str:
+        return self._inner.corpus_id
+
+    def search(self, query: str, k: int, filters: Mapping[str, str] | None = None) -> list[Passage]:
+        passages = self._inner.search(query, k, filters)
+        if self.passage_edit is None:
+            return passages
+        out = []
+        for passage in passages:
+            if passage.rank == self.at:
+                document = self._inner.document(passage.doc_id)
+                update = self.passage_edit(passage, document)
+                passage = Passage.model_validate({**passage.model_dump(), **update})
+            out.append(passage)
+        return out
+
+    def document(self, doc_id: str) -> StoredDocument:
+        self.document_calls.append(doc_id)
+        if self.document_error is not None:
+            raise self.document_error
+        document = self._inner.document(doc_id)
+        if self.document_edit is not None:
+            return self.document_edit(document, self._inner)
+        return document
+
+
+def _shift(p: Passage, d: StoredDocument) -> dict[str, Any]:
+    return {"start_char": p.start_char + 1, "end_char": p.end_char + 1}
+
+
+def _past_end(p: Passage, d: StoredDocument) -> dict[str, Any]:
+    return {"start_char": len(d.text), "end_char": len(d.text) + len(p.text)}
+
+
+def _other_text(p: Passage, d: StoredDocument) -> dict[str, Any]:
+    return {"text": "".join("y" if ch == "x" else "x" for ch in p.text)}
+
+
+def _changed_char(p: Passage, d: StoredDocument) -> dict[str, Any]:
+    # An older version of one character, as an index built from a stale copy shows.
+    return {"text": ("?" if p.text[-1] != "?" else "!") + p.text[1:]}
+
+
+PASSAGE_EDITS: dict[str, tuple[PassageEdit, str]] = {
+    "other_text": (_other_text, "text differs from the stored document"),
+    "one_changed_char": (_changed_char, "text differs from the stored document"),
+    "offsets_shifted": (_shift, "text differs from the stored document"),
+    "offsets_past_the_end": (_past_end, "text differs from the stored document"),
+    "content_hash": (
+        lambda p, d: {"content_hash": hashlib.sha256(b"older").hexdigest()},
+        "content_hash differs",
+    ),
+    "source": (
+        lambda p, d: {"source": "bridges/elsewhere.md"},
+        "source 'bridges/elsewhere.md' differs from the stored",
+    ),
+    "unknown_doc_id": (lambda p, d: {"doc_id": "0" * 16}, "no document with this doc_id"),
+}
+
+
+@pytest.mark.parametrize("at", [1, 3])
+@pytest.mark.parametrize("edit", list(PASSAGE_EDITS))
+async def test_a_hit_that_disagrees_with_its_document_fails_the_whole_call(
+    backend: SearchBackend, edit: str, at: int
+) -> None:
+    passage_edit, problem = PASSAGE_EDITS[edit]
+    drifting = _Drifting(backend, passage_edit=passage_edit, at=at)
+    result = await _call(research_registry(drifting), "search_corpus", {"query": "Velmora Bridge"})
+    assert _error(result) == ("permanent", "backend_inconsistent")
+    assert result.output is None  # no passage of the call is returned, so none is evidence
+    assert result.error is not None
+    assert f"search hit rank {at} " in result.error.message
+    assert problem in result.error.message
+    # Control: the same search over the undrifted backend passes.
+    control = await _call(research_registry(backend), "search_corpus", {"query": "Velmora Bridge"})
+    assert control.ok
+
+
+@pytest.mark.parametrize(
+    ("document_edit", "problem"),
+    [
+        (_edited_document, "content_hash differs"),
+        (_other_document, "document lookup returned doc_id"),
+    ],
+)
+async def test_a_drifted_document_store_fails_the_call(
+    backend: SearchBackend, document_edit: DocumentEdit, problem: str
+) -> None:
+    drifting = _Drifting(backend, document_edit=document_edit)
+    result = await _call(research_registry(drifting), "search_corpus", {"query": "Velmora Bridge"})
+    assert _error(result) == ("permanent", "backend_inconsistent")
+    assert result.error is not None and problem in result.error.message
+    assert "search hit rank 1 " in result.error.message
+
+
+async def test_a_document_lookup_backend_error_is_backend_error() -> None:
+    drifting = _Drifting(_fixture_backend(), document_error=BackendError("documents unreadable"))
+    result = await _call(research_registry(drifting), "search_corpus", {"query": "bridge"})
+    assert _error(result) == ("permanent", "backend_error")
+    assert result.error is not None and "documents unreadable" in result.error.message
+
+
+async def test_a_crashing_document_lookup_is_a_crash() -> None:
+    drifting = _Drifting(_fixture_backend(), document_error=RuntimeError("boom"))
+    result = await _call(research_registry(drifting), "search_corpus", {"query": "bridge"})
+    assert _error(result) == ("permanent", "tool_crashed")
+
+
+async def test_the_check_reads_each_distinct_document_once(backend: SearchBackend) -> None:
+    drifting = _Drifting(backend)
+    result = await _call(
+        research_registry(drifting), "search_corpus", {"query": "Velmora Bridge", "k": 10}
+    )
+    assert result.ok, result
+    doc_ids = [p.doc_id for p in SearchCorpusOutput.model_validate(result.output).passages]
+    assert len(doc_ids) > len(set(doc_ids))  # some document has several hits
+    assert sorted(drifting.document_calls) == sorted(set(doc_ids))
+
+
+async def test_an_empty_hit_list_needs_no_document_lookup() -> None:
+    drifting = _Drifting(_fixture_backend())
+    result = await _call(research_registry(drifting), "search_corpus", {"query": "zzzqqq"})
+    assert result.ok, result
+    assert SearchCorpusOutput.model_validate(result.output).passages == []
+    assert drifting.document_calls == []
+
+
+def test_passage_mismatch_accepts_every_real_hit(backend: SearchBackend) -> None:
+    for passage in backend.search("Velmora Bridge toll ferry", 10):
+        assert passage_mismatch(passage, backend.document(passage.doc_id)) is None
+
+
+def _fixture_backend() -> FixtureSearchBackend:
+    return FixtureSearchBackend.from_directory(FIXTURE_CORPUS, FIXTURE_CORPUS_ID)
 
 
 # --- probe stub schema: frozen, and the real tool accepts the same arguments ----
