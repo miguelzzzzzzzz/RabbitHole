@@ -210,8 +210,9 @@ a page and ignores the injected text.
   before carry `fixtures_sha256`; `FetchConfig` reads either, never both.
 - `run_config.corpus` gains `index_fingerprint` and `index_format_version`
   (`RagEngineBackend.index_fingerprint`): SHA-256 over the format version
-  and the SHA-256 of the `index.json` and `documents.jsonl` bytes, read
-  before and after loading (an index that changes meanwhile is refused).
+  and the SHA-256 of the `index.json` and `documents.jsonl` bytes (all
+  seven index files since 2026-12-07, see below), read before and after
+  loading (an index that changes meanwhile is refused).
   Two builds of the same corpus give the same fingerprint; one extra
   document, a one-character text edit or other chunking (chunk count in
   `index.json`) give another; a markup-only page edit rebuilt through
@@ -219,4 +220,20 @@ a page and ignores the injected text.
   are not hashed. The retrieval mode is not part of the fingerprint.
 - The M4 gate comparing both across a suite (`corpus_mismatch`) is part of
   MINOR-3 (PLAN M4 agreed rules).
+
+## Implementation note (2026-12-07, the fingerprint covers every index file; Chad's note on 589bc43)
+
+- The 2026-12-05 fingerprint hashed only `index.json` and `documents.jsonl`.
+  `index.json` records the chunk count, not the chunk boundaries, so two
+  indexes of the same documents chunked at 36 and 40 tokens (14 chunks each
+  on the fixture corpus; `bm25.json` identical too) shared a fingerprint
+  while serving different passages and scores. `index_fingerprint` now
+  covers every file CitationNeeded reads (`INDEX_FILES`: also
+  `dense/manifest.json`, `dense/chunks.jsonl`, `dense/vectors.npy`,
+  `lexical/chunks.jsonl`, `lexical/bm25.json`), so equal fingerprints mean
+  the same index bytes. A consequence: a fastembed index rebuilt on another
+  machine may differ in `vectors.npy` (float rounding) and then gets
+  another fingerprint; it is refused as a different corpus rather than
+  silently compared. The two-file digests in older traces never match new
+  ones.
 

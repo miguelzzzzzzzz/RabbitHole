@@ -406,6 +406,10 @@ Scope
     one corpus share the fingerprint; one extra document changes it; a
     markup-only page edit changes neither digest. The M4 suite check
     (`corpus_mismatch`) lands with MINOR-3.
+  - Fixed 2026-12-07 (Chad's note on 589bc43): the fingerprint covers all
+    seven index files (`INDEX_FILES`), not just `index.json` and
+    `documents.jsonl`; chunk size 36 vs 40 with the same chunk count now
+    gives two fingerprints (before: one).
   - Built 2026-12-06 (Chad's M3 review MINOR-5): `search_corpus` checks
     every hit against `backend.document(doc_id)` (same `doc_id`, `source`
     and `content_hash`, and `passage.text` equals the stored text at its

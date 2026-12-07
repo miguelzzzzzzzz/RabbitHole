@@ -206,13 +206,15 @@ class CorpusConfig(_Record):
     """The corpus a run's research tools searched.
 
     ``index_fingerprint`` pins the index the run searched and cited
-    (`agentic_research.backends.rag_engine.index_fingerprint`: format version,
-    ``index.json`` and ``documents.jsonl`` bytes) and ``index_format_version``
-    is its ``format_version`` (Chad's M3 review MINOR-2, 2026-12-05). Both are
-    set for every `RagEngineBackend` run and both are ``None`` in traces
-    written before them (or with another backend); one without the other is
-    invalid. Two traces with equal fingerprints searched the same stored
-    documents; the retrieval mode is not part of it.
+    (`agentic_research.backends.rag_engine.index_fingerprint`: format version
+    and the bytes of every index file, `INDEX_FILES`; traces written
+    2026-12-05 to 2026-12-06 hashed only ``index.json`` and
+    ``documents.jsonl``) and ``index_format_version`` is its
+    ``format_version`` (Chad's M3 review MINOR-2). Both are set for every
+    `RagEngineBackend` run and both are ``None`` in traces written before
+    them (or with another backend); one without the other is invalid. Two
+    traces with equal fingerprints searched the same index bytes (documents,
+    chunks, vectors, BM25 statistics); the retrieval mode is not part of it.
     """
 
     corpus_id: str = Field(min_length=1, max_length=200)

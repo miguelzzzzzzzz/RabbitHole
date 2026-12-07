@@ -12,6 +12,7 @@ import hashlib
 import io
 import json
 import math
+import re
 from collections.abc import Callable
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -38,6 +39,7 @@ from agentic_research.backends import (
 )
 from agentic_research.backends import rag_engine as rag_engine_module
 from agentic_research.backends.rag_engine import (
+    INDEX_FILES,
     REQUIRED_INDEX_FORMAT,
     RagEngineBackend,
     RetrievalMode,
@@ -474,19 +476,40 @@ def _corpus_copy(tmp_path: Path) -> Path:
     return corpus
 
 
-def test_index_fingerprint_is_the_documented_digest() -> None:
-    manifest, documents = b'{"format_version": 2}', b'{"doc_id": "x"}\n'
-    record = {
-        "documents.jsonl": hashlib.sha256(documents).hexdigest(),
-        "format_version": 2,
-        "index.json": hashlib.sha256(manifest).hexdigest(),
-    }
-    blob = json.dumps(record, separators=(",", ":")).encode("ascii")
-    assert index_fingerprint(2, manifest, documents) == hashlib.sha256(blob).hexdigest()
-    assert index_fingerprint(3, manifest, documents) != index_fingerprint(2, manifest, documents)
-    assert index_fingerprint(2, manifest + b" ", documents) != index_fingerprint(
-        2, manifest, documents
+def _digests(index: Path) -> dict[str, str]:
+    return {name: hashlib.sha256((index / name).read_bytes()).hexdigest() for name in INDEX_FILES}
+
+
+def test_the_fingerprint_covers_every_file_citation_needed_reads(index_dir: Path) -> None:
+    # Chad's note on 589bc43: all seven files, not just index.json + documents.jsonl.
+    on_disk = sorted(
+        p.relative_to(index_dir).as_posix() for p in index_dir.rglob("*") if p.is_file()
     )
+    assert sorted(INDEX_FILES) == on_disk
+
+
+def test_index_fingerprint_is_the_documented_digest() -> None:
+    digests = {name: hashlib.sha256(name.encode()).hexdigest() for name in INDEX_FILES}
+    record: dict[str, object] = {**digests, "format_version": 2}
+    blob = json.dumps(record, sort_keys=True, separators=(",", ":")).encode("ascii")
+    assert index_fingerprint(2, digests) == hashlib.sha256(blob).hexdigest()
+    assert index_fingerprint(3, digests) != index_fingerprint(2, digests)
+    for name in INDEX_FILES:
+        changed = {**digests, name: hashlib.sha256(b"other").hexdigest()}
+        assert index_fingerprint(2, changed) != index_fingerprint(2, digests), name
+
+
+@pytest.mark.parametrize("name", INDEX_FILES)
+def test_index_fingerprint_refuses_a_missing_file_digest(name: str) -> None:
+    digests = {n: "0" * 64 for n in INDEX_FILES if n != name}
+    with pytest.raises(ValueError, match=re.escape(f"missing ['{name}'], extra []")):
+        index_fingerprint(2, digests)
+
+
+def test_index_fingerprint_refuses_an_extra_file_digest() -> None:
+    digests = {**dict.fromkeys(INDEX_FILES, "0" * 64), "dense/extra.npy": "0" * 64}
+    with pytest.raises(ValueError, match=re.escape("missing [], extra ['dense/extra.npy']")):
+        index_fingerprint(2, digests)
 
 
 def test_two_builds_of_one_corpus_share_a_fingerprint(index_dir: Path, tmp_path: Path) -> None:
@@ -495,11 +518,71 @@ def test_two_builds_of_one_corpus_share_a_fingerprint(index_dir: Path, tmp_path:
     second = RagEngineBackend(rebuilt, corpus_id=FIXTURE_CORPUS_ID, mode="hybrid")
     assert first.index_format_version == second.index_format_version == REQUIRED_INDEX_FORMAT
     assert len(first.index_fingerprint) == 64
-    # Same documents and manifest from another folder: the mode is not part of it.
+    # Same index bytes from another folder: the mode is not part of it.
     assert second.index_fingerprint == first.index_fingerprint
-    manifest = (index_dir / "index.json").read_bytes()
-    documents = (index_dir / "documents.jsonl").read_bytes()
-    assert first.index_fingerprint == index_fingerprint(2, manifest, documents)
+    assert first.index_fingerprint == index_fingerprint(2, _digests(index_dir))
+
+
+def _reformat_json(data: bytes) -> bytes:
+    return json.dumps(json.loads(data), indent=4).encode("utf-8")
+
+
+def _reformat_jsonl(data: bytes) -> bytes:
+    lines = data.decode("utf-8").splitlines()
+    return "".join(json.dumps(json.loads(line), indent=None) + "\n" for line in lines).encode()
+
+
+def _nudge_last_vector_value(data: bytes) -> bytes:
+    # Flip the lowest mantissa bit of the last little-endian float32: a
+    # different vector that still loads.
+    edited = bytearray(data)
+    edited[-4] ^= 1
+    return bytes(edited)
+
+
+_STILL_LOADS: dict[str, Callable[[bytes], bytes]] = {
+    "index.json": _reformat_json,
+    "documents.jsonl": _reformat_jsonl,
+    "dense/manifest.json": _reformat_json,
+    "dense/chunks.jsonl": _reformat_jsonl,
+    "dense/vectors.npy": _nudge_last_vector_value,
+    "lexical/chunks.jsonl": _reformat_jsonl,
+    "lexical/bm25.json": _reformat_json,
+}
+
+
+@pytest.mark.parametrize("name", INDEX_FILES)
+def test_a_byte_change_in_any_index_file_changes_the_fingerprint(
+    name: str, index_dir: Path, tmp_path: Path
+) -> None:
+    copy = _copy_index(index_dir, tmp_path / "copy")
+    target = copy / name
+    edited = _STILL_LOADS[name](target.read_bytes())
+    assert edited != target.read_bytes()
+    target.write_bytes(edited)
+    base = RagEngineBackend(index_dir, corpus_id=FIXTURE_CORPUS_ID)
+    # The edited index still loads (so the fingerprint, not a load error, tells them apart).
+    other = RagEngineBackend(copy, corpus_id=FIXTURE_CORPUS_ID)
+    assert other.index_fingerprint != base.index_fingerprint
+
+
+def test_another_chunk_size_with_the_same_chunk_count_changes_the_fingerprint(
+    tmp_path: Path,
+) -> None:
+    # Chad's probe on 589bc43: index.json (chunk count), documents.jsonl and
+    # bm25.json are byte-identical here, so the old two-file digest matched.
+    chunking = {
+        size: ChunkingConfig(chunk_size=size, chunk_overlap=0, min_chunk_tokens=0)
+        for size in (36, 40)
+    }
+    built = {
+        size: build_index(FIXTURE_CORPUS, tmp_path / str(size), FIXTURE_CORPUS_ID, config)
+        for size, config in chunking.items()
+    }
+    same = [n for n in INDEX_FILES if (built[36] / n).read_bytes() == (built[40] / n).read_bytes()]
+    assert same == ["index.json", "documents.jsonl", "dense/manifest.json", "lexical/bm25.json"]
+    narrow, wide = (RagEngineBackend(built[s], corpus_id=FIXTURE_CORPUS_ID) for s in (36, 40))
+    assert narrow.index_fingerprint != wide.index_fingerprint
 
 
 def test_an_index_with_one_extra_document_has_another_fingerprint(
@@ -545,23 +628,32 @@ def test_other_chunking_of_the_same_documents_changes_the_fingerprint(
     )
 
 
-def test_an_index_without_documents_jsonl_is_refused(index_dir: Path, tmp_path: Path) -> None:
+@pytest.mark.parametrize("name", INDEX_FILES[1:])
+def test_an_index_missing_any_file_is_refused(
+    name: str, index_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     copy = _copy_index(index_dir, tmp_path / "copy")
-    (copy / "documents.jsonl").unlink()
-    with pytest.raises(BackendError, match="cannot load index"):
+    (copy / name).unlink()
+
+    def must_not_load(path: Path) -> Any:
+        raise AssertionError("refused before CitationNeeded loads anything")
+
+    monkeypatch.setattr(rag_engine_module, "load_index", must_not_load, raising=True)
+    with pytest.raises(BackendError, match=f"cannot load index .*{name.split('/')[-1]}"):
         RagEngineBackend(copy, corpus_id=FIXTURE_CORPUS_ID)
 
 
+@pytest.mark.parametrize("name", INDEX_FILES)
 def test_an_index_that_changes_while_loading_is_refused(
-    index_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    name: str, index_dir: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     copy = _copy_index(index_dir, tmp_path / "copy")
     real = load_documents
 
     def load_then_append(path: Path) -> Any:
         loaded = real(path)
-        with (copy / "documents.jsonl").open("a", encoding="utf-8") as handle:
-            handle.write("\n")
+        with (copy / name).open("ab") as handle:
+            handle.write(b"\n")
         return loaded
 
     monkeypatch.setattr(rag_engine_module, "load_documents", load_then_append, raising=True)

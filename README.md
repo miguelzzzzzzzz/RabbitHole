@@ -153,8 +153,9 @@ printed and recorded in the trace: the run span's `run_config` event holds
 the verifier (`citations` and `accept-all` are reserved for the built-in
 `CitationVerifier` and `AcceptAll` classes; any other verifier, a subclass
 included, is `custom:<module>.<qualname>`), the corpus id and retrieval mode,
-the index `format_version` and `index_fingerprint` (a digest of the index's
-`index.json` and `documents.jsonl`; two builds of the same corpus share it),
+the index `format_version` and `index_fingerprint` (a digest of all seven
+index files: manifests, documents, chunks, vectors and BM25 statistics; two
+builds of the same corpus with the same settings share it),
 the retry seed, the step timeout and every budget limit, and `arp trace
 show` prints it as the run's `config:` line. Traces written before
 2026-11-24 have no such event (`config: not recorded`). An accepted answer
