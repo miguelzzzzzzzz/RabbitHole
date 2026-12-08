@@ -45,6 +45,7 @@ from pydantic import (
     model_validator,
 )
 
+from agentic_research.backends.index_pin import INDEX_FINGERPRINT_SCHEME, index_fingerprint
 from agentic_research.tools.base import ErrorClass, ToolError
 
 #: The trace schema version this code writes and reads.
@@ -206,26 +207,60 @@ class CorpusConfig(_Record):
     """The corpus a run's research tools searched.
 
     ``index_fingerprint`` pins the index the run searched and cited
-    (`agentic_research.backends.rag_engine.index_fingerprint`: format version
-    and the bytes of every index file, `INDEX_FILES`; traces written
-    2026-12-05 to 2026-12-06 hashed only ``index.json`` and
-    ``documents.jsonl``) and ``index_format_version`` is its
-    ``format_version`` (Chad's M3 review MINOR-2). Both are set for every
-    `RagEngineBackend` run and both are ``None`` in traces written before
-    them (or with another backend); one without the other is invalid. Two
-    traces with equal fingerprints searched the same index bytes (documents,
-    chunks, vectors, BM25 statistics); the retrieval mode is not part of it.
+    (`agentic_research.backends.index_pin.index_fingerprint`: format version
+    and the bytes of every index file, `INDEX_FILES`) and
+    ``index_format_version`` is its ``format_version`` (Chad's M3 review
+    MINOR-2). Both are set for every `RagEngineBackend` run and both are
+    ``None`` in traces written before them (or with another backend); one
+    without the other is invalid. Two traces with equal fingerprints searched
+    the same index bytes (documents, chunks, vectors, BM25 statistics); the
+    retrieval mode is not part of it.
+
+    ``index_fingerprint_scheme`` numbers the recipe (`INDEX_FINGERPRINT_SCHEME`,
+    2: all seven files) and ``index_file_sha256`` holds the per-file digests it
+    was computed from (MINOR-3, 2026-12-08). Traces written 2026-12-05 to
+    2026-12-07 have a fingerprint but neither field; those from 2026-12-05 to
+    2026-12-06 hashed only ``index.json`` and ``documents.jsonl``, and the
+    trace cannot say which recipe it used, so the M4 gate refuses both as
+    ``unpinned_corpus``. A scheme needs a fingerprint; scheme 2 needs the
+    per-file digests, naming exactly `INDEX_FILES`, and its fingerprint must
+    be the one they give; per-file digests need scheme 2.
     """
 
     corpus_id: str = Field(min_length=1, max_length=200)
     retrieval: RetrievalMode
     index_fingerprint: str | None = Field(default=None, pattern=_SHA256)
     index_format_version: Annotated[int, Field(ge=1)] | None = None
+    index_fingerprint_scheme: Annotated[int, Field(ge=1)] | None = None
+    index_file_sha256: dict[str, Annotated[str, Field(pattern=_SHA256)]] | None = None
 
     @model_validator(mode="after")
     def _check_fingerprint(self) -> Self:
         if (self.index_fingerprint is None) != (self.index_format_version is None):
             raise ValueError("index_fingerprint and index_format_version go together")
+        scheme = self.index_fingerprint_scheme
+        if scheme is not None and self.index_fingerprint is None:
+            raise ValueError("index_fingerprint_scheme needs an index_fingerprint")
+        files = self.index_file_sha256
+        if files is not None and scheme != INDEX_FINGERPRINT_SCHEME:
+            raise ValueError(
+                f"index_file_sha256 needs index_fingerprint_scheme {INDEX_FINGERPRINT_SCHEME}"
+            )
+        if scheme == INDEX_FINGERPRINT_SCHEME:
+            if files is None:
+                raise ValueError(
+                    f"index_fingerprint_scheme {scheme} needs index_file_sha256 (one digest "
+                    "per index file)"
+                )
+            try:
+                expected = index_fingerprint(self.index_format_version or 0, files)
+            except ValueError as exc:
+                raise ValueError(f"index_file_sha256: {exc}") from None
+            if expected != self.index_fingerprint:
+                raise ValueError(
+                    "index_fingerprint is not the scheme-2 digest of index_file_sha256 "
+                    "and index_format_version"
+                )
         return self
 
 

@@ -1,6 +1,15 @@
 """Versioned JSONL run traces (ADR-0008) and the verifier gate for scoring them."""
 
-from agentic_research.trace.gate import GateRefusal, TraceGateError, require_citations_verified
+from agentic_research.trace.gate import (
+    CorpusPin,
+    GateRefusal,
+    TraceGateError,
+    corpus_pin,
+    require_citations_verified,
+    require_cross_mode,
+    require_same_corpus,
+    require_suite_member,
+)
 from agentic_research.trace.io import (
     TraceError,
     TraceSchemaVersionError,
@@ -49,6 +58,7 @@ __all__ = [
     "BudgetUsage",
     "ConfiguredBudgets",
     "CorpusConfig",
+    "CorpusPin",
     "FetchConfig",
     "GateRefusal",
     "ParseFailure",
@@ -67,9 +77,13 @@ __all__ = [
     "TraceHeader",
     "TraceSchemaVersionError",
     "TraceWriter",
+    "corpus_pin",
     "dumps_trace",
     "loads_trace",
     "read_trace",
     "require_citations_verified",
+    "require_cross_mode",
+    "require_same_corpus",
+    "require_suite_member",
     "write_trace",
 ]

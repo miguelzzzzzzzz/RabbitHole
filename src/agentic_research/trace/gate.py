@@ -23,18 +23,58 @@ builds; the gate checks them again so it holds for a trace assembled
 without validation (``Trace.model_construct``). Refusals carry a
 `GateRefusal` code so a runner can count them or report them in flagged
 rows that never feed claim tables.
+
+Scores from one suite run are only comparable if every trace searched the
+same index and was shown the same fixture pages (Chad's M3 review MINOR-3,
+Bogart's M4 rules patch). `corpus_pin` reads a trace's `CorpusPin` and
+refuses it as ``unpinned_corpus`` when there is nothing reliable to compare:
+
+- no corpus, or no ``index_fingerprint`` (written before 2026-12-05, or a
+  backend other than `RagEngineBackend`), so two such traces would "match"
+  as ``None == None``;
+- no ``index_fingerprint_scheme``, or not the current one
+  (`INDEX_FINGERPRINT_SCHEME`): traces from 2026-12-05 to 2026-12-07 carry a
+  fingerprint but cannot say whether it covered all seven index files or
+  only ``index.json`` and ``documents.jsonl``;
+- a ``fetch_config`` with only the legacy raw-HTML ``fixtures_sha256``, or
+  more than one ``fetch_config`` event, or one that is not a valid
+  `FetchConfig`.
+
+A trace whose ``fetch_config`` has ``live`` on is refused as ``live_fetch``:
+live pages are pinned by no digest. A run without ``fetch_url`` has no
+``fetch_config`` and pins no pages (``pages_sha256`` is ``None``); whether
+its registry had ``fetch_url`` is not checked here yet (MINOR-3 b).
+
+`require_suite_member` is what the M4 runner applies to each trace of a
+suite: `require_citations_verified`, then `corpus_pin`, then the pin must
+equal the suite's (`require_same_corpus`, ``corpus_mismatch``): the same
+corpus, index fingerprint, format version and fingerprint scheme, retrieval
+mode and fixture pages. The refusal names what differed, down to the index
+files whose digests differ. The expected pin is the runner's own
+(`CorpusPin.of` over the configs it records), never one read back from
+the traces it is checking. `require_cross_mode` checks the columns of a
+cross-mode comparison table: the same pin in every column except
+``retrieval``, which must differ.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from enum import StrEnum
+from types import MappingProxyType
 
 from pydantic import ValidationError
 
+from agentic_research.backends.index_pin import INDEX_FILES, INDEX_FINGERPRINT_SCHEME
 from agentic_research.trace.schema import (
     ANSWER_ACCEPTED_EVENT,
     ANSWER_AFTER_DEADLINE_EVENT,
+    FETCH_CONFIG_EVENT,
     RUN_CONFIG_EVENT,
+    CorpusConfig,
+    FetchConfig,
+    RetrievalMode,
     RunConfig,
     RunStatus,
     StepSpan,
@@ -52,6 +92,9 @@ class GateRefusal(StrEnum):
     NOT_CITATIONS_VERIFIED = "not_citations_verified"
     ANSWER_NOT_ACCEPTED = "answer_not_accepted"
     ACCEPTANCE_MISMATCH = "acceptance_mismatch"
+    UNPINNED_CORPUS = "unpinned_corpus"
+    LIVE_FETCH = "live_fetch"
+    CORPUS_MISMATCH = "corpus_mismatch"
 
 
 class TraceGateError(ValueError):
@@ -132,3 +175,174 @@ def _check_acceptance(trace: Trace) -> None:
             GateRefusal.ACCEPTANCE_MISMATCH,
             f"the run is {status.value} but its last step accepted an answer in time",
         )
+
+
+@dataclass(frozen=True)
+class CorpusPin:
+    """What a suite's traces must share: the index searched and the pages served.
+
+    ``pages_sha256`` is ``None`` for a run without ``fetch_url``.
+    ``index_file_sha256`` is the per-file digests behind ``index_fingerprint``
+    (read-only; left out of the hash, since the fingerprint is computed from it).
+    """
+
+    corpus_id: str
+    retrieval: RetrievalMode
+    index_fingerprint: str
+    index_format_version: int
+    index_fingerprint_scheme: int
+    index_file_sha256: Mapping[str, str] = field(hash=False)
+    pages_sha256: str | None
+
+    @classmethod
+    def of(cls, corpus: CorpusConfig | None, fetch: FetchConfig | None) -> CorpusPin:
+        """The pin of a run recorded with ``corpus`` and ``fetch``.
+
+        Raises `TraceGateError` (``unpinned_corpus`` or ``live_fetch``, see the
+        module docstring) when they pin nothing reliable.
+        """
+        if corpus is None:
+            raise TraceGateError(GateRefusal.UNPINNED_CORPUS, "the run searched no corpus")
+        if corpus.index_fingerprint is None or corpus.index_format_version is None:
+            raise TraceGateError(
+                GateRefusal.UNPINNED_CORPUS,
+                f"corpus {corpus.corpus_id!r} has no index_fingerprint (written before "
+                "2026-12-05, or not a CitationNeeded index)",
+            )
+        scheme = corpus.index_fingerprint_scheme
+        if scheme != INDEX_FINGERPRINT_SCHEME or corpus.index_file_sha256 is None:
+            raise TraceGateError(
+                GateRefusal.UNPINNED_CORPUS,
+                f"corpus {corpus.corpus_id!r} has index_fingerprint_scheme {scheme!r}, not "
+                f"{INDEX_FINGERPRINT_SCHEME}: its fingerprint may not cover every index file",
+            )
+        pages = None
+        if fetch is not None:
+            if fetch.live:
+                raise TraceGateError(
+                    GateRefusal.LIVE_FETCH,
+                    "fetch_config.live is on: live pages are pinned by no digest",
+                )
+            if fetch.pages_sha256 is None:
+                raise TraceGateError(
+                    GateRefusal.UNPINNED_CORPUS,
+                    "fetch_config has only the legacy fixtures_sha256 (raw HTML), no pages_sha256",
+                )
+            pages = fetch.pages_sha256
+        return cls(
+            corpus_id=corpus.corpus_id,
+            retrieval=corpus.retrieval,
+            index_fingerprint=corpus.index_fingerprint,
+            index_format_version=corpus.index_format_version,
+            index_fingerprint_scheme=scheme,
+            index_file_sha256=MappingProxyType(dict(corpus.index_file_sha256)),
+            pages_sha256=pages,
+        )
+
+
+def corpus_pin(trace: Trace) -> CorpusPin:
+    """The trace's `CorpusPin`; `TraceGateError` if it has none (module docstring)."""
+    config = _run_config(trace)
+    events = [e for e in trace.run.events if e.name == FETCH_CONFIG_EVENT]
+    if len(events) > 1:
+        raise TraceGateError(
+            GateRefusal.UNPINNED_CORPUS,
+            f"the run span has {len(events)} {FETCH_CONFIG_EVENT} events",
+        )
+    fetch = None
+    if events:
+        try:
+            fetch = FetchConfig.model_validate(events[0].attributes)
+        except ValidationError as exc:
+            raise TraceGateError(
+                GateRefusal.UNPINNED_CORPUS,
+                f"{exc.error_count()} validation error(s) in the {FETCH_CONFIG_EVENT} event",
+            ) from None
+    return CorpusPin.of(config.corpus, fetch)
+
+
+def require_same_corpus(pin: CorpusPin, expected: CorpusPin) -> None:
+    """Raise `TraceGateError` (``corpus_mismatch``) unless ``pin`` equals ``expected``."""
+    differences = _differences(pin, expected, compare_retrieval=True)
+    if differences:
+        raise TraceGateError(
+            GateRefusal.CORPUS_MISMATCH,
+            "differs from the suite's corpus: " + "; ".join(differences),
+        )
+
+
+def require_suite_member(trace: Trace, expected: CorpusPin) -> RunConfig:
+    """The trace's `RunConfig` if it may be scored as part of a suite pinned to ``expected``.
+
+    `require_citations_verified`, then `corpus_pin`, then `require_same_corpus`.
+    """
+    config = require_citations_verified(trace)
+    require_same_corpus(corpus_pin(trace), expected)
+    return config
+
+
+def require_cross_mode(pins: Sequence[CorpusPin]) -> None:
+    """Raise `TraceGateError` (``corpus_mismatch``) unless ``pins`` may share a comparison table.
+
+    Every column must have the same pin except ``retrieval``, and no two columns
+    the same ``retrieval``; there must be at least two columns.
+    """
+    if len(pins) < 2:
+        raise TraceGateError(
+            GateRefusal.CORPUS_MISMATCH,
+            f"a cross-mode table needs at least two modes, got {len(pins)}",
+        )
+    modes = [pin.retrieval for pin in pins]
+    if len(set(modes)) != len(modes):
+        raise TraceGateError(
+            GateRefusal.CORPUS_MISMATCH,
+            f"a cross-mode table needs a different retrieval mode in each column, got {modes}",
+        )
+    for i, pin in enumerate(pins[1:], start=1):
+        differences = _differences(pin, pins[0], compare_retrieval=False)
+        if differences:
+            raise TraceGateError(
+                GateRefusal.CORPUS_MISMATCH,
+                f"column {i} ({pin.retrieval}) differs from column 0 ({pins[0].retrieval}) "
+                "in more than retrieval: " + "; ".join(differences),
+            )
+
+
+def _differences(pin: CorpusPin, expected: CorpusPin, *, compare_retrieval: bool) -> list[str]:
+    """What differs between two pins, most specific first; empty if they match."""
+    found: list[str] = []
+    if pin.corpus_id != expected.corpus_id:
+        found.append(f"corpus_id {pin.corpus_id!r}, expected {expected.corpus_id!r}")
+    if compare_retrieval and pin.retrieval != expected.retrieval:
+        found.append(f"retrieval {pin.retrieval!r}, expected {expected.retrieval!r}")
+    if pin.index_fingerprint_scheme != expected.index_fingerprint_scheme:
+        found.append(
+            f"index_fingerprint_scheme {pin.index_fingerprint_scheme}, "
+            f"expected {expected.index_fingerprint_scheme}"
+        )
+    if pin.index_format_version != expected.index_format_version:
+        found.append(
+            f"index_format_version {pin.index_format_version}, "
+            f"expected {expected.index_format_version}"
+        )
+    if pin.index_fingerprint != expected.index_fingerprint:
+        files = [
+            name
+            for name in INDEX_FILES
+            if pin.index_file_sha256.get(name) != expected.index_file_sha256.get(name)
+        ]
+        where = f" (index files differ: {', '.join(files)})" if files else ""
+        found.append(
+            f"index_fingerprint {pin.index_fingerprint[:12]}, "
+            f"expected {expected.index_fingerprint[:12]}{where}"
+        )
+    if pin.pages_sha256 != expected.pages_sha256:
+        found.append(
+            f"fetch pages_sha256 {_short(pin.pages_sha256)}, "
+            f"expected {_short(expected.pages_sha256)}"
+        )
+    return found
+
+
+def _short(digest: str | None) -> str:
+    return "none (no fetch_url)" if digest is None else digest[:12]

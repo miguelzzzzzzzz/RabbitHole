@@ -237,3 +237,28 @@ a page and ignores the injected text.
   silently compared. The two-file digests in older traces never match new
   ones.
 
+## Implementation note (2026-12-08, the M4 corpus pin gate; Chad's M3 review MINOR-3)
+
+- `run_config.corpus` records `index_fingerprint_scheme` (2: all seven
+  `INDEX_FILES`; the 2026-12-05 two-file recipe is scheme 1 and was never
+  recorded as a number) and `index_file_sha256`, the per-file digests the
+  fingerprint is computed from. `CorpusConfig` refuses a scheme without a
+  fingerprint, scheme 2 without the digests or with digests naming other
+  files, and a fingerprint that is not the one the digests and format
+  version give. The recipe moved to `backends.index_pin` (no CitationNeeded
+  import) so the trace schema can check it.
+- `trace.gate.corpus_pin` refuses `unpinned_corpus` for a trace with no
+  corpus, no fingerprint, or a scheme other than 2: traces written
+  2026-12-05 to 2026-12-07 carry a fingerprint but cannot say whether it
+  covered two files or seven, so they are never compared. Pages pinned only
+  by the legacy `fixtures_sha256` are unpinned too; live pages are
+  `live_fetch`. `require_suite_member` compares each trace's pin with the
+  runner's own (`corpus_mismatch`, naming the differing index files), and
+  `require_cross_mode` lets comparison-table columns differ only in
+  `retrieval`. Kept the full-bytes fingerprint (Chad, 2026-12-07): a
+  rebuild on another machine may differ in `vectors.npy` and is then
+  refused, not compared.
+- Not yet: `rag_engine.__version__` and the installed CitationNeeded commit
+  in the pin (they pin tokenizer and query-time embedder code), and the
+  custom-tokenizer refusal (CitationNeeded does not save the tokenizer);
+  both land with the M4 runner.

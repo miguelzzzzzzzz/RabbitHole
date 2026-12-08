@@ -410,6 +410,10 @@ Scope
     seven index files (`INDEX_FILES`), not just `index.json` and
     `documents.jsonl`; chunk size 36 vs 40 with the same chunk count now
     gives two fingerprints (before: one).
+  - Built 2026-12-08 (Chad's M3 review MINOR-3, corpus part): `run_config.corpus`
+    also records `index_fingerprint_scheme` (2) and the seven per-file
+    digests (`index_file_sha256`, checked against the fingerprint), and
+    `trace.gate` gains the suite check below (M4 "Verifier gate").
   - Built 2026-12-06 (Chad's M3 review MINOR-5): `search_corpus` checks
     every hit against `backend.document(doc_id)` (same `doc_id`, `source`
     and `content_hash`, and `passage.text` equals the stored text at its
@@ -578,6 +582,25 @@ Acceptance criteria
   is refused, or reported by `GateRefusal` code in its own flagged rows that
   never feed claim tables. Tested through the runner with an `accept-all`
   trace and a pre-`run_config` trace.
+- Corpus pin (Chad's M3 review MINOR-3, Bogart's M4 rules patch; gate built
+  2026-12-08 in `trace.gate`): the runner applies
+  `require_suite_member(trace, expected)` to every trace, with `expected`
+  the `CorpusPin` of the backend and `fetch_url` it loaded itself (never one
+  read back from the traces). Refused as `unpinned_corpus`: no corpus, a
+  `None` `index_fingerprint` (before 2026-12-05 or another backend), a
+  missing or other `index_fingerprint_scheme` than 2 (2026-12-05 to 12-07
+  traces cannot say whether they hashed two files or seven), or a
+  `fetch_config` with only the legacy `fixtures_sha256`, duplicated or
+  invalid. `live_fetch`: `fetch_config.live` is true. `corpus_mismatch`:
+  corpus id, retrieval mode, format version, scheme, `index_fingerprint`
+  (the refusal names the index files whose digests differ) or
+  `pages_sha256` differs from the suite's. A cross-mode comparison table
+  checks its columns with `require_cross_mode`: the same pin except
+  `retrieval`, which must differ in every column. Still to do with MINOR-3:
+  the runner rules and graders of the M4 rules patch (live-fetch refusal at
+  launch, `fetch_url` without `fetch_config`, refusal counts, injection
+  judged on shown text), and `rag_engine.__version__` / the installed
+  CitationNeeded commit and the custom-tokenizer refusal.
 
 Tests
 - Each grader: positive, negative, and edge cases (empty answer, multiple
@@ -588,6 +611,11 @@ Tests
 - Equal-depth / multi-chunk-one-doc fixture as above.
 - Dirty-tree flag detection (mocked `git status`).
 - No-relevant-label exclusion counter.
+- Corpus pin (done in M3 follow-ups, 2026-12-08, `tests/test_corpus_pin.py`):
+  each `unpinned_corpus` case, `live_fetch`, and `corpus_mismatch` for one
+  extra document, chunk size 36 vs 40 (names exactly the three differing
+  files), another retrieval mode and other pages; a three-trace suite
+  refuses only the odd trace. Through the runner once it exists.
 
 ## M5 - Local LLM policy (Qwen3-1.7B, default), call parsing/repair, optional hosted backend, record/replay, baseline run
 

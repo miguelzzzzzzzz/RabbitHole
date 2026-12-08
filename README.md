@@ -155,7 +155,8 @@ the verifier (`citations` and `accept-all` are reserved for the built-in
 included, is `custom:<module>.<qualname>`), the corpus id and retrieval mode,
 the index `format_version` and `index_fingerprint` (a digest of all seven
 index files: manifests, documents, chunks, vectors and BM25 statistics; two
-builds of the same corpus with the same settings share it),
+builds of the same corpus with the same settings share it) with its recipe
+number (`index_fingerprint_scheme`, 2) and the seven per-file digests,
 the retry seed, the step timeout and every budget limit, and `arp trace
 show` prints it as the run's `config:` line. Traces written before
 2026-11-24 have no such event (`config: not recorded`). An accepted answer
@@ -165,7 +166,11 @@ scorer will apply: it takes only traces with exactly one leading
 `run_config` whose verifier is `citations`, and whose answered runs carry
 that acceptance on the last step; anything else is refused with a reason
 code. It checks how the run was configured and recorded, not that the
-answer is correct.
+answer is correct. `require_suite_member(trace, expected)` adds the suite
+check: the trace must be pinned (a scheme-2 index fingerprint and, with
+`fetch_url`, a `pages_sha256`; otherwise `unpinned_corpus`, or `live_fetch`
+for live pages) and pinned to the suite's own corpus, retrieval mode and
+pages (`corpus_mismatch`, naming the index files that differ).
 
 Local model server (dev box only; CI never runs it), see
 [docs/local-models.md](docs/local-models.md):

@@ -22,7 +22,9 @@ service or ``answer`` command:
   with the same chunk count differs), the same vectors and the same BM25
   statistics: the same index bytes, not just the same corpus. Runs record
   it in ``run_config.corpus`` (Chad's M3 review MINOR-2 and his note on
-  589bc43), and the M4 gate compares it across a suite.
+  589bc43), with the recipe number (`INDEX_FINGERPRINT_SCHEME`, 2) and the
+  per-file digests (`index_file_sha256`), and the M4 gate compares it across
+  a suite (`agentic_research.trace.gate`, Chad's M3 review MINOR-3).
 * Hits go through the same payload as ``rag-engine search --json`` and are read
   by `parse_search_payload`, so the adapter gates on ``schema_version``, not on
   ``rag_engine.__version__``.
@@ -53,9 +55,15 @@ from agentic_research.backends.base import (
     parse_search_payload,
     validate_search_args,
 )
+from agentic_research.backends.index_pin import (
+    INDEX_FILES,
+    INDEX_FINGERPRINT_SCHEME,
+    index_fingerprint,
+)
 
 __all__ = [
     "INDEX_FILES",
+    "INDEX_FINGERPRINT_SCHEME",
     "REQUIRED_INDEX_FORMAT",
     "RagEngineBackend",
     "RetrievalMode",
@@ -68,39 +76,7 @@ REQUIRED_INDEX_FORMAT: Final = 2
 RetrievalMode = Literal["lexical", "hybrid"]
 _MODES: Final = ("lexical", "hybrid")
 
-_MANIFEST: Final = "index.json"
-
-#: Every file CitationNeeded ``v1.0.0`` reads from a format-2 index directory
-#: (``load_index`` and ``load_documents``), as POSIX paths relative to it.
-INDEX_FILES: Final = (
-    _MANIFEST,
-    "documents.jsonl",
-    "dense/manifest.json",
-    "dense/chunks.jsonl",
-    "dense/vectors.npy",
-    "lexical/chunks.jsonl",
-    "lexical/bm25.json",
-)
-
-
-def index_fingerprint(format_version: int, digests: Mapping[str, str]) -> str:
-    """SHA-256 of the compact, key-sorted JSON object holding the format
-    version and, under each `INDEX_FILES` path, the SHA-256 hex digest of that
-    file's bytes (``digests``).
-
-    ``digests`` must name exactly the `INDEX_FILES` paths (`ValueError`
-    otherwise), so a fingerprint never silently covers fewer files.
-    """
-    if set(digests) != set(INDEX_FILES):
-        missing = sorted(set(INDEX_FILES) - set(digests))
-        extra = sorted(set(digests) - set(INDEX_FILES))
-        raise ValueError(
-            f"index_fingerprint needs every INDEX_FILES path; missing {missing}, extra {extra}"
-        )
-    record: dict[str, object] = {name: digests[name] for name in INDEX_FILES}
-    record["format_version"] = format_version
-    blob = json.dumps(record, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(blob.encode("ascii")).hexdigest()
+_MANIFEST: Final = INDEX_FILES[0]
 
 
 class RagEngineBackend:
@@ -120,6 +96,7 @@ class RagEngineBackend:
             raise BackendError(f"cannot load index {path}: {exc}") from exc
         if _index_digests(path) != before:
             raise BackendError(f"index {path} changed while it was loading; load it again")
+        self._file_digests = before
         self._fingerprint = index_fingerprint(REQUIRED_INDEX_FORMAT, before)
         foreign = sorted({doc.corpus_id for doc in documents} - {corpus_id})
         if foreign:
@@ -156,6 +133,20 @@ class RagEngineBackend:
     def index_fingerprint(self) -> str:
         """`index_fingerprint` of the index as loaded (see the module docstring)."""
         return self._fingerprint
+
+    @property
+    def index_fingerprint_scheme(self) -> int:
+        """The recipe behind `index_fingerprint` (`INDEX_FINGERPRINT_SCHEME`)."""
+        return INDEX_FINGERPRINT_SCHEME
+
+    @property
+    def index_file_sha256(self) -> dict[str, str]:
+        """The SHA-256 of each `INDEX_FILES` file as loaded (a copy).
+
+        `index_fingerprint` is computed from exactly these, so a run that
+        records them lets the M4 gate name the file two indexes differ in.
+        """
+        return dict(self._file_digests)
 
     def search(self, query: str, k: int, filters: Mapping[str, str] | None = None) -> list[Passage]:
         validate_search_args(query, k)
