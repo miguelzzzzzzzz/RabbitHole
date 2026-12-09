@@ -414,6 +414,12 @@ Scope
     also records `index_fingerprint_scheme` (2) and the seven per-file
     digests (`index_file_sha256`, checked against the fingerprint), and
     `trace.gate` gains the suite check below (M4 "Verifier gate").
+  - Built 2026-12-09 (Chad's M3 review MINOR-3 b): every run records a
+    `tool_registry` event (sorted names of every registered tool), and the
+    suite gate refuses `no_fetch_config` for a registry with `fetch_url`
+    but no `fetch_config` (a `fetch_url` that is not the built-in tool
+    records none), `unpinned_corpus` for a trace with no `tool_registry`
+    (before 2026-12-09) or a `fetch_config` without `fetch_url`.
   - Built 2026-12-06 (Chad's M3 review MINOR-5): `search_corpus` checks
     every hit against `backend.document(doc_id)` (same `doc_id`, `source`
     and `content_hash`, and `passage.text` equals the stored text at its
@@ -591,16 +597,20 @@ Acceptance criteria
   missing or other `index_fingerprint_scheme` than 2 (2026-12-05 to 12-07
   traces cannot say whether they hashed two files or seven), or a
   `fetch_config` with only the legacy `fixtures_sha256`, duplicated or
-  invalid. `live_fetch`: `fetch_config.live` is true. `corpus_mismatch`:
+  invalid, or no `tool_registry` event (before 2026-12-09), or a
+  `fetch_config` whose `tool_registry` has no `fetch_url`.
+  `no_fetch_config` (built 2026-12-09): `tool_registry` has `fetch_url`
+  but there is no `fetch_config`. `live_fetch`: `fetch_config.live` is
+  true. `corpus_mismatch`:
   corpus id, retrieval mode, format version, scheme, `index_fingerprint`
   (the refusal names the index files whose digests differ) or
   `pages_sha256` differs from the suite's. A cross-mode comparison table
   checks its columns with `require_cross_mode`: the same pin except
   `retrieval`, which must differ in every column. Still to do with MINOR-3:
   the runner rules and graders of the M4 rules patch (live-fetch refusal at
-  launch, `fetch_url` without `fetch_config`, refusal counts, injection
-  judged on shown text), and `rag_engine.__version__` / the installed
-  CitationNeeded commit and the custom-tokenizer refusal.
+  launch, refusal counts, injection judged on shown text), and
+  `rag_engine.__version__` / the installed CitationNeeded commit and the
+  custom-tokenizer refusal.
 
 Tests
 - Each grader: positive, negative, and edge cases (empty answer, multiple

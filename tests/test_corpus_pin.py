@@ -13,6 +13,7 @@ network); older trace shapes are made by editing the run's ``run_config``.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import re
@@ -24,21 +25,30 @@ import pytest
 from pydantic import ValidationError
 from rag_engine.config import ChunkingConfig
 
+from agentic_research.agent import AgentLoop, Budgets, FinalAnswer, GiveUp, Task, ToolCall
 from agentic_research.backends.index_pin import (
     INDEX_FILES,
     INDEX_FINGERPRINT_SCHEME,
     index_fingerprint,
 )
 from agentic_research.backends.rag_engine import RagEngineBackend, RetrievalMode
+from agentic_research.citations import CitationVerifier
 from agentic_research.cli import main
+from agentic_research.policies.oracle import OraclePolicy
+from agentic_research.tools import ToolExecutor, ToolRegistry
+from agentic_research.tools.builtin import research_registry
+from agentic_research.tools.fetch import FETCH_URL, FetchUrlTool, load_fixture_pages
 from agentic_research.trace import (
     FETCH_CONFIG_EVENT,
     RUN_CONFIG_EVENT,
+    TOOL_REGISTRY_EVENT,
     CorpusConfig,
     CorpusPin,
     FetchConfig,
     GateRefusal,
     SpanEvent,
+    ToolCallSpan,
+    ToolRegistryConfig,
     Trace,
     TraceGateError,
     corpus_pin,
@@ -77,10 +87,9 @@ def _arp(
     return read_trace(out)
 
 
-def _backend_pin(index: Path, mode: RetrievalMode = "lexical") -> CorpusPin:
-    """The pin a runner computes from the backend it loaded (never from a trace)."""
+def _backend_corpus(index: Path, mode: RetrievalMode = "lexical") -> CorpusConfig:
     backend = RagEngineBackend(index, corpus_id=FIXTURE_CORPUS_ID, mode=mode)
-    corpus = CorpusConfig(
+    return CorpusConfig(
         corpus_id=backend.corpus_id,
         retrieval=backend.mode,
         index_fingerprint=backend.index_fingerprint,
@@ -88,7 +97,11 @@ def _backend_pin(index: Path, mode: RetrievalMode = "lexical") -> CorpusPin:
         index_fingerprint_scheme=backend.index_fingerprint_scheme,
         index_file_sha256=backend.index_file_sha256,
     )
-    return CorpusPin.of(corpus, None)
+
+
+def _backend_pin(index: Path, mode: RetrievalMode = "lexical") -> CorpusPin:
+    """The pin a runner computes from the backend it loaded (never from a trace)."""
+    return CorpusPin.of(_backend_corpus(index, mode), None)
 
 
 def _digests(index: Path) -> dict[str, str]:
@@ -324,19 +337,23 @@ def test_pages_pinned_only_by_the_legacy_raw_html_digest_are_unpinned(
     index_dir: Path, tmp_path: Path
 ) -> None:
     trace = _arp(index_dir, tmp_path / "t.jsonl", "--pages", str(PAGES_DIR))
-    config, fetch = trace.run.events
+    config, registry, fetch = trace.run.events
     legacy = dict(fetch.attributes)
     legacy["fixtures_sha256"] = legacy.pop("pages_sha256")
-    edited = _with_run_events(trace, [config, fetch.model_copy(update={"attributes": legacy})])
+    legacy_fetch = fetch.model_copy(update={"attributes": legacy})
+    edited = _with_run_events(trace, [config, registry, legacy_fetch])
     refusal = _refusal(edited)
     assert refusal.reason is GateRefusal.UNPINNED_CORPUS and "fixtures_sha256" in str(refusal)
 
 
 def test_a_duplicate_or_invalid_fetch_config_is_unpinned(index_dir: Path, tmp_path: Path) -> None:
     trace = _arp(index_dir, tmp_path / "t.jsonl", "--pages", str(PAGES_DIR))
-    config, fetch = trace.run.events
+    config, registry, fetch = trace.run.events
     garbled = fetch.model_copy(update={"attributes": {**fetch.attributes, "live": "maybe"}})
-    cases = {"2 fetch_config events": [config, fetch, fetch], "validation error": [config, garbled]}
+    cases = {
+        "2 fetch_config events": [config, registry, fetch, fetch],
+        "validation error(s) in the fetch_config": [config, registry, garbled],
+    }
     for message, events in cases.items():
         refusal = _refusal(_with_run_events(trace, events, validate=False))
         assert refusal.reason is GateRefusal.UNPINNED_CORPUS and message in str(refusal)
@@ -352,6 +369,138 @@ def test_a_live_fetch_run_is_refused_as_live_fetch(
     assert fetch.attributes["live"] is True
     for refusal in (_refusal(trace), _refusal(trace, _backend_pin(index_dir))):
         assert refusal.reason is GateRefusal.LIVE_FETCH
+
+
+# --- tool_registry: fetch_url without fetch_config (MINOR-3 b) -----------------------------
+
+
+class _WrappedFetch:
+    """A ``fetch_url`` that delegates to the built-in one but is not a `FetchUrlTool`.
+
+    The loop accepts it (same output model) and serves the same pages, but
+    `fetch_config` only reads the built-in class, so the run records no
+    ``fetch_config``: the pages it could fetch are pinned by nothing.
+    """
+
+    name = FETCH_URL
+
+    def __init__(self, inner: FetchUrlTool) -> None:
+        self._inner = inner
+        self.description = inner.description
+        self.args_model = inner.args_model
+        self.output_model = inner.output_model
+        self.timeout_s = inner.timeout_s
+        self.retry = inner.retry
+        self.idempotent = inner.idempotent
+
+    async def run(self, args: Any, ctx: Any) -> Any:
+        return await self._inner.run(args, ctx)
+
+
+def _loop_trace(index: Path, fetch: object | None) -> Trace:
+    """A real loop run over the fixture index whose registry adds ``fetch`` (if any)."""
+    backend = RagEngineBackend(index, corpus_id=FIXTURE_CORPUS_ID, mode="lexical")
+    registry = research_registry(backend)
+    tools = [*registry, fetch] if fetch is not None else list(registry)
+    url = sorted(load_fixture_pages(PAGES_DIR))[0]
+    actions: list[ToolCall | FinalAnswer | GiveUp] = [
+        ToolCall(tool=FETCH_URL, args={"url": url}),
+        GiveUp(reason="done"),
+    ]
+    loop = AgentLoop(
+        OraclePolicy(actions if fetch is not None else actions[1:]),
+        ToolExecutor(ToolRegistry(tools)),
+        Budgets(max_steps=3),
+        verifier=CitationVerifier(backend),
+        run_id="r-wrapped",
+    )
+    return asyncio.run(
+        loop.run_traced(Task(question=QUESTION), corpus=_backend_corpus(index))
+    ).trace
+
+
+def _registry_event(trace: Trace) -> SpanEvent:
+    (event,) = [e for e in trace.run.events if e.name == TOOL_REGISTRY_EVENT]
+    return event
+
+
+def test_runs_record_their_registry_and_pass_when_it_agrees_with_fetch_config(
+    index_dir: Path, tmp_path: Path
+) -> None:
+    with_pages = _arp(index_dir, tmp_path / "p.jsonl", "--pages", str(PAGES_DIR))
+    tools = ["calculator", FETCH_URL, "read_document", "search_corpus"]
+    assert _registry_event(with_pages).attributes == {"tools": tools}
+    assert corpus_pin(with_pages).pages_sha256 is not None
+    plain = _arp(index_dir, tmp_path / "t.jsonl")
+    assert _registry_event(plain).attributes == {"tools": [t for t in tools if t != FETCH_URL]}
+    assert FETCH_CONFIG_EVENT not in [e.name for e in plain.run.events]
+    assert require_suite_member(plain, _backend_pin(index_dir)) == plain.run_config
+
+
+def test_a_custom_fetch_url_with_no_fetch_config_is_refused(index_dir: Path) -> None:
+    inner = FetchUrlTool(load_fixture_pages(PAGES_DIR))
+    trace = _loop_trace(index_dir, _WrappedFetch(inner))
+    [span] = [s for s in trace.spans if isinstance(s, ToolCallSpan)]
+    assert span.tool == FETCH_URL and span.error is None  # it really fetched a page
+    assert FETCH_URL in ToolRegistryConfig.model_validate(_registry_event(trace).attributes).tools
+    assert FETCH_CONFIG_EVENT not in [e.name for e in trace.run.events]
+    refusal = _refusal(trace)
+    assert refusal.reason is GateRefusal.NO_FETCH_CONFIG
+    assert "registry has fetch_url but the run span has no fetch_config" in str(refusal)
+    # Before this check the trace pinned as "no pages" and matched a suite without fetch_url.
+    control = _loop_trace(index_dir, None)
+    assert corpus_pin(control) == _backend_pin(index_dir)
+
+
+def test_fetch_url_whose_fetch_config_was_dropped_is_refused(
+    index_dir: Path, tmp_path: Path
+) -> None:
+    trace = _arp(index_dir, tmp_path / "t.jsonl", "--pages", str(PAGES_DIR))
+    config, registry, _ = trace.run.events
+    edited = _with_run_events(trace, [config, registry])
+    pinned_pages = corpus_pin(trace)
+    for expected in (None, _backend_pin(index_dir), pinned_pages):
+        assert _refusal(edited, expected).reason is GateRefusal.NO_FETCH_CONFIG
+
+
+def test_a_trace_without_tool_registry_is_unpinned(index_dir: Path, tmp_path: Path) -> None:
+    # Written before 2026-12-09: with or without fetch_url, it cannot say which.
+    plain = _arp(index_dir, tmp_path / "t.jsonl")
+    pages = _arp(index_dir, tmp_path / "p.jsonl", "--pages", str(PAGES_DIR))
+    for trace in (plain, pages):
+        old = _with_run_events(
+            trace, [e for e in trace.run.events if e is not _registry_event(trace)]
+        )
+        assert TOOL_REGISTRY_EVENT not in [e.name for e in old.run.events]
+        refusal = _refusal(old, _backend_pin(index_dir))
+        assert refusal.reason is GateRefusal.UNPINNED_CORPUS
+        assert "no tool_registry event (written before 2026-12-09)" in str(refusal)
+
+
+def test_a_fetch_config_without_fetch_url_in_the_registry_is_unpinned(
+    index_dir: Path, tmp_path: Path
+) -> None:
+    trace = _arp(index_dir, tmp_path / "t.jsonl", "--pages", str(PAGES_DIR))
+    config, registry, fetch = trace.run.events
+    tools = [t for t in registry.attributes["tools"] if t != FETCH_URL]  # type: ignore[union-attr]
+    dropped = registry.model_copy(update={"attributes": {"tools": tools}})
+    refusal = _refusal(_with_run_events(trace, [config, dropped, fetch]))
+    assert refusal.reason is GateRefusal.UNPINNED_CORPUS and "contradicts itself" in str(refusal)
+
+
+def test_a_duplicate_or_invalid_tool_registry_is_unpinned(index_dir: Path, tmp_path: Path) -> None:
+    trace = _arp(index_dir, tmp_path / "t.jsonl")
+    config, registry = trace.run.events
+    unsorted = registry.model_copy(
+        update={"attributes": {"tools": ["search_corpus", "calculator"]}}
+    )
+    cases = {
+        "2 tool_registry events": [config, registry, registry],
+        "validation error(s) in the tool_registry": [config, unsorted],
+    }
+    for message, events in cases.items():
+        refusal = _refusal(_with_run_events(trace, events, validate=False))
+        assert refusal.reason is GateRefusal.UNPINNED_CORPUS and message in str(refusal)
 
 
 def test_corpus_pin_reports_run_config_refusals_first(index_dir: Path, tmp_path: Path) -> None:

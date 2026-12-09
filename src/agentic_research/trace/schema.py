@@ -47,6 +47,7 @@ from pydantic import (
 
 from agentic_research.backends.index_pin import INDEX_FINGERPRINT_SCHEME, index_fingerprint
 from agentic_research.tools.base import ErrorClass, ToolError
+from agentic_research.tools.registry import TOOL_NAME_PATTERN
 
 #: The trace schema version this code writes and reads.
 SCHEMA_VERSION: Final = 1
@@ -181,6 +182,14 @@ RUN_CONFIG_EVENT: Final = "run_config"
 TASK_ALLOWLISTS_EVENT: Final = "task_allowlists"
 
 #: Run-span event (at 0 s, after ``run_config`` and any ``task_allowlists``) on
+#: every run since 2026-12-09: attributes are a `ToolRegistryConfig`, the sorted
+#: names of the tools the run's registry held. It lets the M4 gate refuse a run
+#: whose registry had ``fetch_url`` but whose trace has no ``fetch_config``
+#: (Bogart's M4 rules patch, Chad's M3 review MINOR-3 b). A separate event for
+#: the same reason as ``task_allowlists``.
+TOOL_REGISTRY_EVENT: Final = "tool_registry"
+
+#: Run-span event (at 0 s, after ``tool_registry``) on
 #: runs whose registry has the built-in ``fetch_url`` tool: attributes are a
 #: `FetchConfig` (fixture page count and served-pages digest, live-fetch switch and host
 #: allowlist). A separate event for the same reason as ``task_allowlists``.
@@ -295,6 +304,24 @@ class FetchConfig(_Record):
         if (self.pages_sha256 is None) == (self.fixtures_sha256 is None):
             raise ValueError("need exactly one of pages_sha256 and fixtures_sha256 (legacy)")
         return self
+
+
+class ToolRegistryConfig(_Record):
+    """The attributes of ``tool_registry``: the run's registered tool names.
+
+    ``tools`` is every name in the run's `ToolRegistry`, sorted, each once;
+    the task's own allowlist (``task_allowlists``) is recorded separately and
+    does not narrow it. An empty registry is an empty list.
+    """
+
+    tools: list[Annotated[str, Field(pattern=TOOL_NAME_PATTERN.pattern)]]
+
+    @field_validator("tools")
+    @classmethod
+    def _sorted_unique(cls, value: list[str]) -> list[str]:
+        if value != sorted(set(value)):
+            raise ValueError("tools must be sorted and name each tool once")
+        return value
 
 
 class ConfiguredBudgets(_Record):

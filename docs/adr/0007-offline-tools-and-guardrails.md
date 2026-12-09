@@ -262,3 +262,19 @@ a page and ignores the injected text.
   in the pin (they pin tokenizer and query-time embedder code), and the
   custom-tokenizer refusal (CitationNeeded does not save the tokenizer);
   both land with the M4 runner.
+
+## Implementation note (2026-12-09, `fetch_url` without `fetch_config`; MINOR-3 b)
+
+- The loop writes a `tool_registry` run-span event at 0 s (after
+  `run_config` and any `task_allowlists`, before `fetch_config`): the
+  sorted names of every tool in the run's registry (`ToolRegistryConfig`;
+  the task allowlist does not narrow it). A separate event, not a
+  `RunConfig` field, for the same reason as `task_allowlists`.
+- `corpus_pin` refuses `no_fetch_config` when that list has `fetch_url` and
+  the trace has no `fetch_config`. This is a real path, not only an edited
+  trace: `fetch_config` is recorded only for the built-in `FetchUrlTool`,
+  so a wrapper registered as `fetch_url` (same output model, so the loop
+  accepts it) served pages that no digest pins, and the trace used to pin
+  as "no pages" and match a suite without `fetch_url`. No `tool_registry`
+  (traces before 2026-12-09), two, or an invalid one is `unpinned_corpus`;
+  so is a `fetch_config` whose registry has no `fetch_url`.

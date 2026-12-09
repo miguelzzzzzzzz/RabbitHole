@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 
 from agentic_research.agent import (
     AcceptAll,
@@ -62,6 +63,8 @@ from agentic_research.tools.builtin import default_registry
 from agentic_research.trace import (
     CITATION_VERIFIER,
     RUN_CONFIG_EVENT,
+    TASK_ALLOWLISTS_EVENT,
+    TOOL_REGISTRY_EVENT,
     ConfiguredBudgets,
     CorpusConfig,
     GateRefusal,
@@ -73,6 +76,7 @@ from agentic_research.trace import (
     SpanEvent,
     StepSpan,
     ToolCallSpan,
+    ToolRegistryConfig,
     Trace,
     TraceGateError,
     dumps_trace,
@@ -190,9 +194,10 @@ def run(
 
 
 def outcome_events(trace: Trace) -> list[SpanEvent]:
-    """The run span's events after its leading ``run_config`` event."""
-    first, *rest = trace.run.events
+    """The run span's events after its leading ``run_config`` and ``tool_registry`` events."""
+    first, registry, *rest = trace.run.events
     assert first.name == RUN_CONFIG_EVENT and first.at_s == 0.0
+    assert registry.name == TOOL_REGISTRY_EVENT and registry.at_s == 0.0
     return rest
 
 
@@ -725,6 +730,7 @@ def test_run_config_records_the_loop_setup() -> None:
     corpus = CorpusConfig(corpus_id="c-1", retrieval="hybrid")
     trace = asyncio.run(loop.run_traced(TASK, corpus=corpus, started_at=STARTED)).trace
     assert outcome_events(trace) == []  # answered: no other run event
+    assert trace.run.events[1].attributes == {"tools": []}  # an empty registry
     assert trace.run_config == RunConfig(
         verifier=_custom(_Labelled),
         corpus=corpus,
@@ -733,6 +739,37 @@ def test_run_config_records_the_loop_setup() -> None:
         budgets=ConfiguredBudgets(**budgets.model_dump()),
     )
     assert loads_trace(dumps_trace(trace)).run_config == trace.run_config
+
+
+def test_tool_registry_records_every_registered_tool_sorted() -> None:
+    # Registered out of order and narrowed by the task's allowlist: the event
+    # still names every tool in the registry, sorted (the allowlist has its own
+    # event).
+    time_ = FakeTime()
+    tools = [CostTool("zeta", time_), CostTool("alpha", time_), CostTool("mid", time_)]
+    loop = AgentLoop(
+        Scripted([FinalAnswer(answer="42")], time_),
+        ToolExecutor(ToolRegistry(tools), clock=time_.clock),
+        Budgets(max_steps=2),
+    )
+    task = Task(question="q", allowed_tools=("mid",))
+    trace = asyncio.run(loop.run_traced(task, started_at=STARTED)).trace
+    names = [e.name for e in trace.run.events]
+    assert names == [RUN_CONFIG_EVENT, TASK_ALLOWLISTS_EVENT, TOOL_REGISTRY_EVENT]
+    registry = trace.run.events[2]
+    assert registry.at_s == 0.0
+    assert ToolRegistryConfig.model_validate(registry.attributes).tools == ["alpha", "mid", "zeta"]
+    assert loads_trace(dumps_trace(trace)) == trace
+
+
+def test_tool_registry_config_is_sorted_unique_tool_names() -> None:
+    assert ToolRegistryConfig(tools=[]).tools == []
+    assert ToolRegistryConfig(tools=["a", "b-2", "c_3"]).tools == ["a", "b-2", "c_3"]
+    for bad in (["b", "a"], ["a", "a"], [""], ["has space"], ["x" * 65]):
+        with pytest.raises(ValidationError):
+            ToolRegistryConfig(tools=bad)
+    with pytest.raises(ValidationError):
+        ToolRegistryConfig.model_validate({"tools": ["a"], "extra": 1})
 
 
 def test_configured_budgets_mirror_every_budget() -> None:

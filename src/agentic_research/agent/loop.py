@@ -79,7 +79,10 @@ When the registry's ``fetch_url`` is the built-in `FetchUrlTool`, the run
 span also gets a ``fetch_config`` event (`fetch_config`: fixture page count
 and digest, how many pages are citable corpus documents, live-fetch switch
 and host allowlist, read when the run starts);
-a custom tool registered under that name gets none.
+a custom tool registered under that name gets none. Every traced run's span
+also gets a ``tool_registry`` event (the sorted names of every registered
+tool), so the M4 gate can refuse a run that had ``fetch_url`` but no
+``fetch_config`` (`agentic_research.trace.gate`).
 A tool step whose evidence result returned spans the policy was not shown in
 full (passages dropped from a cut ``search_corpus`` observation, a truncated
 ``read_document`` or citable ``fetch_url`` slice, a result with no observation;
@@ -160,6 +163,7 @@ from agentic_research.trace.schema import (
     FetchConfig,
     RunConfig,
     ToolFormat,
+    ToolRegistryConfig,
     Trace,
 )
 
@@ -270,7 +274,9 @@ class AgentLoop:
         ``corpus`` names the corpus the research tools search, if any. The
         run span's ``run_config`` event records it with the verifier label,
         the executor's seed, the step timeout and every budget limit; a
-        built-in ``fetch_url`` adds a ``fetch_config`` event (`fetch_config`).
+        ``tool_registry`` event records the sorted names of every registered
+        tool, and a built-in ``fetch_url`` adds a ``fetch_config`` event
+        (`fetch_config`).
         """
         started_at = started_at if started_at is not None else datetime.now(UTC)
         config = RunConfig(
@@ -280,6 +286,7 @@ class AgentLoop:
             step_timeout_s=self._step_timeout_s,
             budgets=ConfiguredBudgets(**self._budgets.model_dump()),
         )
+        registry = ToolRegistryConfig(tools=sorted(self._executor.registry.names))
         fetch = fetch_config(self._executor.registry)
         state = RunState(task=task, seed=self._executor.seed)
         clock = self._executor.clock
@@ -327,6 +334,7 @@ class AgentLoop:
             model=model,
             tool_format=tool_format,
             config=config,
+            registry=registry,
             fetch=fetch,
         )
         return TracedRun(state=state, trace=trace)

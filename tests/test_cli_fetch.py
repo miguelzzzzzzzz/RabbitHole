@@ -33,6 +33,7 @@ from agentic_research.trace import (
     FETCH_CONFIG_EVENT,
     RUN_CONFIG_EVENT,
     TASK_ALLOWLISTS_EVENT,
+    TOOL_REGISTRY_EVENT,
     FetchConfig,
     ToolCallSpan,
     Trace,
@@ -131,17 +132,18 @@ def test_the_trace_records_the_fetch_configuration(tmp_path: Path) -> None:
     code, out = _run(tmp_path, [_fetch(VELMORA_URL), ANSWER], "--pages", str(PAGES_DIR))
     assert code == 0
     events = read_trace(out).run.events
-    assert [e.name for e in events] == [RUN_CONFIG_EVENT, FETCH_CONFIG_EVENT]
+    assert [e.name for e in events] == [RUN_CONFIG_EVENT, TOOL_REGISTRY_EVENT, FETCH_CONFIG_EVENT]
+    assert events[1].attributes == {"tools": ["calculator", FETCH_URL]}
     expected = FetchUrlTool(load_fixture_pages(PAGES_DIR)).pages_sha256
-    assert events[1].at_s == 0.0
-    assert events[1].attributes == {
+    assert events[2].at_s == 0.0
+    assert events[2].attributes == {
         "fixture_pages": 3,
         "pages_sha256": expected,
         "page_documents": 0,
         "live": False,
         "live_allowlist": [],
     }
-    FetchConfig.model_validate(events[1].attributes)
+    FetchConfig.model_validate(events[2].attributes)
 
 
 def test_without_pages_or_live_fetch_the_run_has_no_fetch_url(
@@ -151,7 +153,12 @@ def test_without_pages_or_live_fetch_the_run_has_no_fetch_url(
     assert code == 1
     assert "fetch_url:" not in capsys.readouterr().out
     trace = read_trace(out)
-    assert FETCH_CONFIG_EVENT not in [e.name for e in trace.run.events]
+    assert [e.name for e in trace.run.events] == [
+        RUN_CONFIG_EVENT,
+        TOOL_REGISTRY_EVENT,
+        "abstained",
+    ]
+    assert trace.run.events[1].attributes == {"tools": ["calculator"]}
     [span] = _tool_spans(trace)
     assert span.error is not None and span.error.reason == "unknown_tool"
 
@@ -261,7 +268,8 @@ def test_live_fetch_from_the_environment_without_pages(
     [span] = _tool_spans(trace)
     assert span.error is not None and span.error.reason == "host_not_allowed"
     assert socket_attempts == []
-    config = trace.run.events[1]
+    registry, config = trace.run.events[1:3]
+    assert registry.attributes == {"tools": ["calculator", FETCH_URL]}
     assert config.name == FETCH_CONFIG_EVENT
     assert config.attributes["live"] is True
     assert config.attributes["fixture_pages"] == 0
@@ -342,7 +350,13 @@ def test_allow_url_narrows_fetch_url_for_the_task(tmp_path: Path) -> None:
     assert code == 1
     trace = read_trace(out)
     names = [e.name for e in trace.run.events]
-    assert names == [RUN_CONFIG_EVENT, TASK_ALLOWLISTS_EVENT, FETCH_CONFIG_EVENT, "abstained"]
+    assert names == [
+        RUN_CONFIG_EVENT,
+        TASK_ALLOWLISTS_EVENT,
+        TOOL_REGISTRY_EVENT,
+        FETCH_CONFIG_EVENT,
+        "abstained",
+    ]
     assert trace.run.events[1].attributes == {
         "tools": None,
         "urls": ["https://osk-river-trust.example.com/notices/"],

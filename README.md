@@ -139,7 +139,9 @@ with `--check` when a copy is missing or out of date.
 The run span records the fetch setup in a `fetch_config` event (fixture page
 count, `pages_sha256`: a digest of the URL, `doc_id`, title and text each
 fixture page serves, so markup-only HTML edits keep it; how many pages are
-citable, the live switch and host allowlist).
+citable, the live switch and host allowlist). Every run's span also has a
+`tool_registry` event (since 2026-12-09) naming every registered tool,
+sorted.
 `--provider scripted` replays a script through the LLM policy and
 `--provider oracle` follows a JSON list of actions (`--trajectory FILE`,
 with `--question`); neither calls a model, and local and hosted providers
@@ -170,7 +172,10 @@ answer is correct. `require_suite_member(trace, expected)` adds the suite
 check: the trace must be pinned (a scheme-2 index fingerprint and, with
 `fetch_url`, a `pages_sha256`; otherwise `unpinned_corpus`, or `live_fetch`
 for live pages) and pinned to the suite's own corpus, retrieval mode and
-pages (`corpus_mismatch`, naming the index files that differ).
+pages (`corpus_mismatch`, naming the index files that differ). A run whose
+`tool_registry` has `fetch_url` but whose trace has no `fetch_config` (a
+`fetch_url` that is not the built-in tool) is `no_fetch_config`; a trace
+with no `tool_registry` (before 2026-12-09) is `unpinned_corpus`.
 
 Local model server (dev box only; CI never runs it), see
 [docs/local-models.md](docs/local-models.md):

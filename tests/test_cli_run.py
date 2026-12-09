@@ -134,7 +134,8 @@ def test_question_override_tool_format_and_budgets(tmp_path: Path) -> None:
     assert trace.run.question == "What is 2+2?"
     assert trace.run.tool_format == "json"
     assert [(e.name, e.attributes) for e in trace.run.events[1:]] == [
-        ("budget_exhausted", {"kind": "tool_calls"})
+        ("tool_registry", {"tools": ["calculator"]}),
+        ("budget_exhausted", {"kind": "tool_calls"}),
     ]
     limits = trace.run.budget_limits
     assert (limits.steps, limits.tool_calls, limits.tokens, limits.time_s) == (5, 1, 100, 60.0)
@@ -231,6 +232,7 @@ def test_trace_show_prints_the_span_tree(
     assert lines[4].startswith("  budget: steps 2/8, tool_calls 1/-, tokens 305/-, time ")
     body = [line.split("  [")[0].split(" @")[0] for line in lines[7:]]  # drop timings
     assert body == [
+        '  event tool_registry {"tools":["calculator"]}',
         "  step 0",
         "    provider_call scripted/scripted  format=native  tokens in=120 out=18  "
         "finish=tool_calls",

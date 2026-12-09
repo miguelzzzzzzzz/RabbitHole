@@ -11,7 +11,9 @@ Span layout:
   Its first event, ``run_config`` at 0 s, is the `RunConfig` the loop
   was set up with (verifier label, corpus, seed, step timeout, all budgets).
   A task with a per-task allowlist adds ``task_allowlists`` at 0 s right
-  after it (``tools`` and ``urls``, each a sorted list or null). A run
+  after it (``tools`` and ``urls``, each a sorted list or null). Every run
+  traced by `AgentLoop.run_traced` then gets ``tool_registry`` at 0 s
+  (`ToolRegistryConfig`: the sorted names of every registered tool). A run
   whose registry has the built-in ``fetch_url`` then gets ``fetch_config``
   at 0 s (`FetchConfig`: fixture page count and digest, citable page
   documents, live switch and host allowlist).
@@ -63,6 +65,7 @@ from agentic_research.trace.schema import (
     MAX_MESSAGE_CHARS,
     RUN_CONFIG_EVENT,
     TASK_ALLOWLISTS_EVENT,
+    TOOL_REGISTRY_EVENT,
     BudgetLimits,
     BudgetUsage,
     FetchConfig,
@@ -76,6 +79,7 @@ from agentic_research.trace.schema import (
     StepSpan,
     ToolCallSpan,
     ToolFormat,
+    ToolRegistryConfig,
     Trace,
     TraceHeader,
 )
@@ -255,6 +259,7 @@ class TraceRecorder:
         model: str | None,
         tool_format: ToolFormat | None,
         config: RunConfig,
+        registry: ToolRegistryConfig | None = None,
         fetch: FetchConfig | None = None,
     ) -> Trace:
         """The complete trace once ``state`` is terminal."""
@@ -275,6 +280,12 @@ class TraceRecorder:
                 "urls": None if task.allowed_urls is None else list(task.allowed_urls),
             }
             events.append(SpanEvent(name=TASK_ALLOWLISTS_EVENT, at_s=0.0, attributes=allowlists))
+        if registry is not None:
+            events.append(
+                SpanEvent(
+                    name=TOOL_REGISTRY_EVENT, at_s=0.0, attributes=registry.model_dump(mode="json")
+                )
+            )
         if fetch is not None:
             attributes = fetch.model_dump(mode="json", exclude_none=True)
             events.append(SpanEvent(name=FETCH_CONFIG_EVENT, at_s=0.0, attributes=attributes))

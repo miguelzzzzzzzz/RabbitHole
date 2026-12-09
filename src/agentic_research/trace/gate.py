@@ -42,8 +42,20 @@ refuses it as ``unpinned_corpus`` when there is nothing reliable to compare:
 
 A trace whose ``fetch_config`` has ``live`` on is refused as ``live_fetch``:
 live pages are pinned by no digest. A run without ``fetch_url`` has no
-``fetch_config`` and pins no pages (``pages_sha256`` is ``None``); whether
-its registry had ``fetch_url`` is not checked here yet (MINOR-3 b).
+``fetch_config`` and pins no pages (``pages_sha256`` is ``None``). Whether
+it had ``fetch_url`` is read from the run span's ``tool_registry`` event
+(the sorted names of every registered tool, written since 2026-12-09;
+MINOR-3 b):
+
+- a registry with ``fetch_url`` but no ``fetch_config`` is refused as
+  ``no_fetch_config`` (a ``fetch_url`` that is not the built-in
+  `FetchUrlTool` records none, so the pages it could serve are pinned by
+  nothing, yet the trace would otherwise pin as "no pages");
+- no ``tool_registry`` event (written before 2026-12-09), more than one, or
+  one that is not a valid `ToolRegistryConfig` is ``unpinned_corpus``: the
+  trace cannot say whether the run had ``fetch_url``;
+- a ``fetch_config`` with no ``fetch_url`` in the registry is
+  ``unpinned_corpus`` too (the trace contradicts itself).
 
 `require_suite_member` is what the M4 runner applies to each trace of a
 suite: `require_citations_verified`, then `corpus_pin`, then the pin must
@@ -63,23 +75,29 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
+from typing import TypeVar
 
 from pydantic import ValidationError
 
 from agentic_research.backends.index_pin import INDEX_FILES, INDEX_FINGERPRINT_SCHEME
+from agentic_research.tools.fetch import FETCH_URL
 from agentic_research.trace.schema import (
     ANSWER_ACCEPTED_EVENT,
     ANSWER_AFTER_DEADLINE_EVENT,
     FETCH_CONFIG_EVENT,
     RUN_CONFIG_EVENT,
+    TOOL_REGISTRY_EVENT,
     CorpusConfig,
     FetchConfig,
     RetrievalMode,
     RunConfig,
     RunStatus,
     StepSpan,
+    ToolRegistryConfig,
     Trace,
 )
+
+_R = TypeVar("_R", ToolRegistryConfig, FetchConfig)
 
 
 class GateRefusal(StrEnum):
@@ -95,6 +113,7 @@ class GateRefusal(StrEnum):
     UNPINNED_CORPUS = "unpinned_corpus"
     LIVE_FETCH = "live_fetch"
     CORPUS_MISMATCH = "corpus_mismatch"
+    NO_FETCH_CONFIG = "no_fetch_config"
 
 
 class TraceGateError(ValueError):
@@ -243,22 +262,49 @@ class CorpusPin:
 def corpus_pin(trace: Trace) -> CorpusPin:
     """The trace's `CorpusPin`; `TraceGateError` if it has none (module docstring)."""
     config = _run_config(trace)
-    events = [e for e in trace.run.events if e.name == FETCH_CONFIG_EVENT]
-    if len(events) > 1:
+    tools = _single_event(trace, TOOL_REGISTRY_EVENT, ToolRegistryConfig)
+    if tools is None:
         raise TraceGateError(
             GateRefusal.UNPINNED_CORPUS,
-            f"the run span has {len(events)} {FETCH_CONFIG_EVENT} events",
+            f"the run span has no {TOOL_REGISTRY_EVENT} event (written before 2026-12-09): "
+            f"it cannot say whether the run had {FETCH_URL}",
         )
-    fetch = None
-    if events:
-        try:
-            fetch = FetchConfig.model_validate(events[0].attributes)
-        except ValidationError as exc:
-            raise TraceGateError(
-                GateRefusal.UNPINNED_CORPUS,
-                f"{exc.error_count()} validation error(s) in the {FETCH_CONFIG_EVENT} event",
-            ) from None
+    fetch = _single_event(trace, FETCH_CONFIG_EVENT, FetchConfig)
+    has_fetch_url = FETCH_URL in tools.tools
+    if has_fetch_url and fetch is None:
+        raise TraceGateError(
+            GateRefusal.NO_FETCH_CONFIG,
+            f"the run's registry has {FETCH_URL} but the run span has no "
+            f"{FETCH_CONFIG_EVENT} event: the pages it could fetch are pinned by no digest",
+        )
+    if fetch is not None and not has_fetch_url:
+        raise TraceGateError(
+            GateRefusal.UNPINNED_CORPUS,
+            f"the run span has a {FETCH_CONFIG_EVENT} event but its {TOOL_REGISTRY_EVENT} "
+            f"has no {FETCH_URL}: the trace contradicts itself",
+        )
     return CorpusPin.of(config.corpus, fetch)
+
+
+def _single_event(trace: Trace, name: str, model: type[_R]) -> _R | None:
+    """The run span's one ``name`` event as ``model``, ``None`` if there is none.
+
+    More than one, or one that is not a valid ``model``, is ``unpinned_corpus``.
+    """
+    events = [e for e in trace.run.events if e.name == name]
+    if len(events) > 1:
+        raise TraceGateError(
+            GateRefusal.UNPINNED_CORPUS, f"the run span has {len(events)} {name} events"
+        )
+    if not events:
+        return None
+    try:
+        return model.model_validate(events[0].attributes)
+    except ValidationError as exc:
+        raise TraceGateError(
+            GateRefusal.UNPINNED_CORPUS,
+            f"{exc.error_count()} validation error(s) in the {name} event",
+        ) from None
 
 
 def require_same_corpus(pin: CorpusPin, expected: CorpusPin) -> None:

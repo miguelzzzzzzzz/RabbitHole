@@ -241,13 +241,13 @@ async def test_a_trace_without_run_config_is_refused() -> None:
 
 async def test_shapes_trace_validation_refuses_are_refused_by_the_gate_too() -> None:
     trace = await _run([SEARCH, CITED])
-    (config,) = trace.run.events
+    config, registry = trace.run.events
     note = SpanEvent(name="note", at_s=0.0)
     garbled = config.model_copy(update={"attributes": {**config.attributes, "seed": "zero"}})
     cases = {
-        GateRefusal.DUPLICATE_RUN_CONFIG: [config, config],
-        GateRefusal.RUN_CONFIG_NOT_FIRST: [note, config],
-        GateRefusal.INVALID_RUN_CONFIG: [garbled],
+        GateRefusal.DUPLICATE_RUN_CONFIG: [config, config, registry],
+        GateRefusal.RUN_CONFIG_NOT_FIRST: [note, config, registry],
+        GateRefusal.INVALID_RUN_CONFIG: [garbled, registry],
     }
     for reason, events in cases.items():
         with pytest.raises(ValueError, match=RUN_CONFIG_EVENT):
