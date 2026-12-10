@@ -159,7 +159,9 @@ the index `format_version` and `index_fingerprint` (a digest of all seven
 index files: manifests, documents, chunks, vectors and BM25 statistics; two
 builds of the same corpus with the same settings share it) with its recipe
 number (`index_fingerprint_scheme`, 2) and the seven per-file digests,
-the retry seed, the step timeout and every budget limit, and `arp trace
+the CitationNeeded code that searched it (`engine_version`, i.e.
+`rag_engine.__version__`, and `engine_commit`, the git commit the installed
+package was built from, read from its `direct_url.json`), the retry seed, the step timeout and every budget limit, and `arp trace
 show` prints it as the run's `config:` line. Traces written before
 2026-11-24 have no such event (`config: not recorded`). An accepted answer
 is an `answer_accepted` event on its step (with claim and citation counts).
@@ -169,9 +171,10 @@ scorer will apply: it takes only traces with exactly one leading
 that acceptance on the last step; anything else is refused with a reason
 code. It checks how the run was configured and recorded, not that the
 answer is correct. `require_suite_member(trace, expected)` adds the suite
-check: the trace must be pinned (a scheme-2 index fingerprint and, with
-`fetch_url`, a `pages_sha256`; otherwise `unpinned_corpus`, or `live_fetch`
-for live pages) and pinned to the suite's own corpus, retrieval mode and
+check: the trace must be pinned (a scheme-2 index fingerprint, a
+CitationNeeded commit and, with `fetch_url`, a `pages_sha256`; otherwise
+`unpinned_corpus`, or `live_fetch` for live pages) and pinned to the
+suite's own corpus, CitationNeeded version and commit, retrieval mode and
 pages (`corpus_mismatch`, naming the index files that differ). A run whose
 `tool_registry` has `fetch_url` but whose trace has no `fetch_config` (a
 `fetch_url` that is not the built-in tool) is `no_fetch_config`; a trace

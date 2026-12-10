@@ -210,6 +210,7 @@ RetrievalMode = Literal["lexical", "hybrid"]
 
 
 _SHA256: Final = r"^[0-9a-f]{64}$"
+_GIT_COMMIT: Final = r"^[0-9a-f]{40}([0-9a-f]{24})?$"
 
 
 class CorpusConfig(_Record):
@@ -234,6 +235,14 @@ class CorpusConfig(_Record):
     ``unpinned_corpus``. A scheme needs a fingerprint; scheme 2 needs the
     per-file digests, naming exactly `INDEX_FILES`, and its fingerprint must
     be the one they give; per-file digests need scheme 2.
+
+    ``engine_version`` (``rag_engine.__version__``) and ``engine_commit`` (the
+    git commit the installed CitationNeeded was built from) name the code
+    that tokenized queries and embedded them at search time, which the index
+    bytes do not pin (MINOR-3, 2026-12-10). Both are ``None`` in traces
+    written before them; ``engine_commit`` is also ``None`` when the commit
+    was unknown (`agentic_research.backends.rag_engine.installed_engine_commit`)
+    and needs an ``engine_version``. The M4 gate refuses a ``None`` commit.
     """
 
     corpus_id: str = Field(min_length=1, max_length=200)
@@ -242,9 +251,13 @@ class CorpusConfig(_Record):
     index_format_version: Annotated[int, Field(ge=1)] | None = None
     index_fingerprint_scheme: Annotated[int, Field(ge=1)] | None = None
     index_file_sha256: dict[str, Annotated[str, Field(pattern=_SHA256)]] | None = None
+    engine_version: str | None = Field(default=None, min_length=1, max_length=100)
+    engine_commit: str | None = Field(default=None, pattern=_GIT_COMMIT)
 
     @model_validator(mode="after")
     def _check_fingerprint(self) -> Self:
+        if self.engine_commit is not None and self.engine_version is None:
+            raise ValueError("engine_commit needs an engine_version")
         if (self.index_fingerprint is None) != (self.index_format_version is None):
             raise ValueError("index_fingerprint and index_format_version go together")
         scheme = self.index_fingerprint_scheme

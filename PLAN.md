@@ -420,6 +420,13 @@ Scope
     but no `fetch_config` (a `fetch_url` that is not the built-in tool
     records none), `unpinned_corpus` for a trace with no `tool_registry`
     (before 2026-12-09) or a `fetch_config` without `fetch_url`.
+  - Built 2026-12-10 (Chad's M3 review MINOR-3, engine part):
+    `run_config.corpus` records `engine_version` (`rag_engine.__version__`)
+    and `engine_commit` (the git commit of the installed CitationNeeded, from
+    its PEP 610 `direct_url.json`; `None` for an editable/local or non-git
+    install, or when the imported `rag_engine` is not the installed one).
+    The suite gate refuses `unpinned_corpus` without a commit (traces before
+    2026-12-10 too) and `corpus_mismatch` for another version or commit.
   - Built 2026-12-06 (Chad's M3 review MINOR-5): `search_corpus` checks
     every hit against `backend.document(doc_id)` (same `doc_id`, `source`
     and `content_hash`, and `passage.text` equals the stored text at its
@@ -604,12 +611,13 @@ Acceptance criteria
   true. `corpus_mismatch`:
   corpus id, retrieval mode, format version, scheme, `index_fingerprint`
   (the refusal names the index files whose digests differ) or
-  `pages_sha256` differs from the suite's. A cross-mode comparison table
+  `pages_sha256` differs from the suite's. Engine pin (built 2026-12-10):
+  no `engine_commit` is `unpinned_corpus`; another `engine_version` or
+  `engine_commit` is `corpus_mismatch`. A cross-mode comparison table
   checks its columns with `require_cross_mode`: the same pin except
   `retrieval`, which must differ in every column. Still to do with MINOR-3:
   the runner rules and graders of the M4 rules patch (live-fetch refusal at
-  launch, refusal counts, injection judged on shown text), and
-  `rag_engine.__version__` / the installed CitationNeeded commit and the
+  launch, refusal counts, injection judged on shown text), and the
   custom-tokenizer refusal.
 
 Tests

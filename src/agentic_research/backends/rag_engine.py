@@ -28,6 +28,14 @@ service or ``answer`` command:
 * Hits go through the same payload as ``rag-engine search --json`` and are read
   by `parse_search_payload`, so the adapter gates on ``schema_version``, not on
   ``rag_engine.__version__``.
+* The backend also reports the CitationNeeded code it searched with:
+  ``engine_version`` (``rag_engine.__version__``) and ``engine_commit``
+  (`installed_engine_commit`, the git commit the installed distribution was
+  built from, or ``None`` when that is unknown). The index bytes do not pin
+  the tokenizer or the query-time embedder; this code does. Runs record both
+  in ``run_config.corpus`` and the M4 gate refuses a trace without a commit
+  and compares both across a suite (Chad's M3 review MINOR-3). Neither gates
+  loading an index.
 
 ``mode="lexical"`` (BM25) is the default. ``mode="hybrid"`` fuses the index's
 dense and BM25 retrievers with reciprocal rank fusion; with a fastembed index
@@ -39,10 +47,13 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Mapping
+from importlib import metadata
 from pathlib import Path
 from typing import Any, Final, Literal
 
+import rag_engine
 from rag_engine.cli import SEARCH_JSON_SCHEMA_VERSION
 from rag_engine.retrieval import HybridRetriever, Retriever, load_index
 from rag_engine.retrieval.index_store import load_documents
@@ -62,12 +73,14 @@ from agentic_research.backends.index_pin import (
 )
 
 __all__ = [
+    "ENGINE_DISTRIBUTION",
     "INDEX_FILES",
     "INDEX_FINGERPRINT_SCHEME",
     "REQUIRED_INDEX_FORMAT",
     "RagEngineBackend",
     "RetrievalMode",
     "index_fingerprint",
+    "installed_engine_commit",
 ]
 
 #: CitationNeeded index format with corpus-scoped doc ids and ``documents.jsonl``.
@@ -77,6 +90,11 @@ RetrievalMode = Literal["lexical", "hybrid"]
 _MODES: Final = ("lexical", "hybrid")
 
 _MANIFEST: Final = INDEX_FILES[0]
+
+#: The distribution that provides ``rag_engine`` (``pyproject.toml`` dependency).
+ENGINE_DISTRIBUTION: Final = "production-rag-engine"
+
+_GIT_COMMIT: Final = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
 
 
 class RagEngineBackend:
@@ -115,6 +133,8 @@ class RagEngineBackend:
         self._retriever: Retriever = (
             lexical if mode == "lexical" else HybridRetriever([dense, lexical])
         )
+        self._engine_version: str = rag_engine.__version__
+        self._engine_commit = installed_engine_commit()
 
     @property
     def corpus_id(self) -> str:
@@ -148,6 +168,16 @@ class RagEngineBackend:
         """
         return dict(self._file_digests)
 
+    @property
+    def engine_version(self) -> str:
+        """``rag_engine.__version__`` of the CitationNeeded this backend searches with."""
+        return self._engine_version
+
+    @property
+    def engine_commit(self) -> str | None:
+        """`installed_engine_commit` when the backend was built (``None``: unknown)."""
+        return self._engine_commit
+
     def search(self, query: str, k: int, filters: Mapping[str, str] | None = None) -> list[Passage]:
         validate_search_args(query, k)
         hits = self._retriever.retrieve(query, k, dict(filters) if filters else None)
@@ -165,6 +195,42 @@ class RagEngineBackend:
             return self._documents[doc_id]
         except KeyError:
             raise UnknownDocumentError(doc_id) from None
+
+
+def installed_engine_commit(
+    distribution: str = ENGINE_DISTRIBUTION, module_file: str | None = None
+) -> str | None:
+    """The git commit the imported ``rag_engine`` was installed from, or ``None``.
+
+    Read from the distribution's PEP 610 ``direct_url.json``, which pip and uv
+    write for a ``git+https://...@v1.0.0`` requirement (``vcs_info.commit_id``,
+    the commit the tag resolved to). ``None`` when the commit is unknown: no
+    such distribution, no ``direct_url.json`` (installed from an index or a
+    wheel), a local directory or editable install (``dir_info``: the checkout
+    may be on any commit or dirty), a non-git VCS, a malformed record, or a
+    distribution whose ``rag_engine/__init__.py`` is not the module Python
+    imported (``module_file``, default ``rag_engine.__file__``), e.g. a
+    checkout on ``PYTHONPATH`` shadowing the installed copy.
+    """
+    try:
+        dist = metadata.distribution(distribution)
+    except metadata.PackageNotFoundError:
+        return None
+    imported = Path(module_file if module_file is not None else rag_engine.__file__)
+    if Path(str(dist.locate_file("rag_engine/__init__.py"))).resolve() != imported.resolve():
+        return None
+    raw = dist.read_text("direct_url.json")
+    if raw is None:
+        return None
+    try:
+        record = json.loads(raw)
+    except ValueError:
+        return None
+    vcs = record.get("vcs_info") if isinstance(record, dict) else None
+    if not isinstance(vcs, dict) or vcs.get("vcs") != "git":
+        return None
+    commit = vcs.get("commit_id")
+    return commit if isinstance(commit, str) and _GIT_COMMIT.fullmatch(commit) else None
 
 
 def _index_digests(path: Path) -> dict[str, str]:

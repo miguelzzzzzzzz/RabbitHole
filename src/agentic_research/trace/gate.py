@@ -36,6 +36,10 @@ refuses it as ``unpinned_corpus`` when there is nothing reliable to compare:
   (`INDEX_FINGERPRINT_SCHEME`): traces from 2026-12-05 to 2026-12-07 carry a
   fingerprint but cannot say whether it covered all seven index files or
   only ``index.json`` and ``documents.jsonl``;
+- no ``engine_commit`` (written before 2026-12-10, or CitationNeeded was not
+  installed from a known git commit, e.g. an editable checkout): the index
+  bytes do not pin the tokenizer or query-time embedder code, so the trace
+  cannot say which CitationNeeded searched it;
 - a ``fetch_config`` with only the legacy raw-HTML ``fixtures_sha256``, or
   more than one ``fetch_config`` event, or one that is not a valid
   `FetchConfig`.
@@ -60,11 +64,11 @@ MINOR-3 b):
 `require_suite_member` is what the M4 runner applies to each trace of a
 suite: `require_citations_verified`, then `corpus_pin`, then the pin must
 equal the suite's (`require_same_corpus`, ``corpus_mismatch``): the same
-corpus, index fingerprint, format version and fingerprint scheme, retrieval
-mode and fixture pages. The refusal names what differed, down to the index
-files whose digests differ. The expected pin is the runner's own
-(`CorpusPin.of` over the configs it records), never one read back from
-the traces it is checking. `require_cross_mode` checks the columns of a
+corpus, CitationNeeded version and commit, index fingerprint, format version
+and fingerprint scheme, retrieval mode and fixture pages. The refusal names
+what differed, down to the index files whose digests differ. The expected
+pin is the runner's own (`CorpusPin.of` over the configs it records), never
+one read back from the traces it is checking. `require_cross_mode` checks the columns of a
 cross-mode comparison table: the same pin in every column except
 ``retrieval``, which must differ.
 """
@@ -201,6 +205,8 @@ class CorpusPin:
     """What a suite's traces must share: the index searched and the pages served.
 
     ``pages_sha256`` is ``None`` for a run without ``fetch_url``.
+    ``engine_version`` and ``engine_commit`` name the CitationNeeded code the
+    run searched with (``rag_engine.__version__`` and its installed commit).
     ``index_file_sha256`` is the per-file digests behind ``index_fingerprint``
     (read-only; left out of the hash, since the fingerprint is computed from it).
     """
@@ -212,6 +218,8 @@ class CorpusPin:
     index_fingerprint_scheme: int
     index_file_sha256: Mapping[str, str] = field(hash=False)
     pages_sha256: str | None
+    engine_version: str
+    engine_commit: str
 
     @classmethod
     def of(cls, corpus: CorpusConfig | None, fetch: FetchConfig | None) -> CorpusPin:
@@ -235,6 +243,13 @@ class CorpusPin:
                 f"corpus {corpus.corpus_id!r} has index_fingerprint_scheme {scheme!r}, not "
                 f"{INDEX_FINGERPRINT_SCHEME}: its fingerprint may not cover every index file",
             )
+        if corpus.engine_version is None or corpus.engine_commit is None:
+            raise TraceGateError(
+                GateRefusal.UNPINNED_CORPUS,
+                f"corpus {corpus.corpus_id!r} records no CitationNeeded commit (written before "
+                "2026-12-10, or not installed from a known git commit): the index does not "
+                "pin the tokenizer or query embedder code that searched it",
+            )
         pages = None
         if fetch is not None:
             if fetch.live:
@@ -256,6 +271,8 @@ class CorpusPin:
             index_fingerprint_scheme=scheme,
             index_file_sha256=MappingProxyType(dict(corpus.index_file_sha256)),
             pages_sha256=pages,
+            engine_version=corpus.engine_version,
+            engine_commit=corpus.engine_commit,
         )
 
 
@@ -361,6 +378,15 @@ def _differences(pin: CorpusPin, expected: CorpusPin, *, compare_retrieval: bool
         found.append(f"corpus_id {pin.corpus_id!r}, expected {expected.corpus_id!r}")
     if compare_retrieval and pin.retrieval != expected.retrieval:
         found.append(f"retrieval {pin.retrieval!r}, expected {expected.retrieval!r}")
+    if pin.engine_version != expected.engine_version:
+        found.append(
+            f"CitationNeeded version {pin.engine_version!r}, expected {expected.engine_version!r}"
+        )
+    if pin.engine_commit != expected.engine_commit:
+        found.append(
+            f"CitationNeeded commit {pin.engine_commit[:12]}, "
+            f"expected {expected.engine_commit[:12]}"
+        )
     if pin.index_fingerprint_scheme != expected.index_fingerprint_scheme:
         found.append(
             f"index_fingerprint_scheme {pin.index_fingerprint_scheme}, "

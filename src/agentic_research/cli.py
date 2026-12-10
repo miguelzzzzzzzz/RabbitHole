@@ -341,6 +341,8 @@ def _run(args: argparse.Namespace) -> int:
             index_format_version=backend.index_format_version,
             index_fingerprint_scheme=backend.index_fingerprint_scheme,
             index_file_sha256=backend.index_file_sha256,
+            engine_version=backend.engine_version,
+            engine_commit=backend.engine_commit,
         )
     traced = asyncio.run(
         loop.run_traced(

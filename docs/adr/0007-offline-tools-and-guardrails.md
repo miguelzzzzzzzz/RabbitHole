@@ -261,7 +261,8 @@ a page and ignores the injected text.
 - Not yet: `rag_engine.__version__` and the installed CitationNeeded commit
   in the pin (they pin tokenizer and query-time embedder code), and the
   custom-tokenizer refusal (CitationNeeded does not save the tokenizer);
-  both land with the M4 runner.
+  both land with the M4 runner. (The version and commit landed 2026-12-10,
+  see below.)
 
 ## Implementation note (2026-12-09, `fetch_url` without `fetch_config`; MINOR-3 b)
 
@@ -278,3 +279,26 @@ a page and ignores the injected text.
   as "no pages" and match a suite without `fetch_url`. No `tool_registry`
   (traces before 2026-12-09), two, or an invalid one is `unpinned_corpus`;
   so is a `fetch_config` whose registry has no `fetch_url`.
+
+## Implementation note (2026-12-10, the CitationNeeded code in the corpus pin; MINOR-3)
+
+- The index fingerprint pins the index bytes, not the code that searched
+  them: the query tokenizer and the query-time embedder are CitationNeeded
+  code. `RagEngineBackend` now reports `engine_version`
+  (`rag_engine.__version__`) and `engine_commit`, and `arp run` records both
+  in `run_config.corpus`.
+- `engine_commit` comes from the installed distribution's PEP 610
+  `direct_url.json` (`vcs_info.commit_id`), which pip and uv write for the
+  `git+https://...@v1.0.0` requirement: the commit the tag resolved to, the
+  same one `uv.lock` pins (a test checks this). It is `None`, not a guess,
+  for anything else: no record (an index or wheel install), a local or
+  editable checkout (`dir_info`: any commit, possibly dirty), a non-git VCS,
+  a malformed record, or a distribution whose `rag_engine/__init__.py` is not
+  the module Python imported (a checkout shadowing it on `PYTHONPATH`).
+- The gate refuses a `None` commit as `unpinned_corpus` (traces written
+  before 2026-12-10 have neither field) and another version or commit as
+  `corpus_mismatch`, also between cross-mode table columns. Neither field
+  gates loading an index: the adapter still gates on `schema_version` and
+  index format (ADR-0002). A runner computes the expected pin from its own
+  backend, so a suite run in an editable dev install refuses every trace;
+  claim runs use the pinned install.

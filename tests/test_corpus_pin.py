@@ -66,6 +66,7 @@ PAGES_DIR = FIXTURES / "pages"
 QUESTION = "Who designed the Velmora Bridge?"
 SHA_A = "a" * 64
 SHA_B = "b" * 64
+COMMIT_A = "c" * 40
 
 
 @pytest.fixture(scope="module")
@@ -96,6 +97,8 @@ def _backend_corpus(index: Path, mode: RetrievalMode = "lexical") -> CorpusConfi
         index_format_version=backend.index_format_version,
         index_fingerprint_scheme=backend.index_fingerprint_scheme,
         index_file_sha256=backend.index_file_sha256,
+        engine_version=backend.engine_version,
+        engine_commit=backend.engine_commit,
     )
 
 
@@ -144,6 +147,8 @@ def _pin(**update: Any) -> CorpusPin:
         "index_fingerprint_scheme": INDEX_FINGERPRINT_SCHEME,
         "index_file_sha256": files,
         "pages_sha256": None,
+        "engine_version": "1.0.0",
+        "engine_commit": COMMIT_A,
     }
     return CorpusPin(**{**base, **update})
 
