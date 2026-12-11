@@ -12,10 +12,12 @@ from agentic_research.trace.gate import (
 )
 from agentic_research.trace.io import (
     TraceError,
+    TracePublishError,
     TraceSchemaVersionError,
     TraceWriter,
     dumps_trace,
     loads_trace,
+    publish_trace,
     read_trace,
     write_trace,
 )
@@ -79,11 +81,13 @@ __all__ = [
     "TraceError",
     "TraceGateError",
     "TraceHeader",
+    "TracePublishError",
     "TraceSchemaVersionError",
     "TraceWriter",
     "corpus_pin",
     "dumps_trace",
     "loads_trace",
+    "publish_trace",
     "read_trace",
     "require_citations_verified",
     "require_cross_mode",

@@ -114,9 +114,10 @@ arp run --provider oracle --trajectory tests/fixtures/trajectories/visitor_centr
 ```
 
 `arp run` writes `traces/<run-id>.jsonl` unless `--trace-out` is given (it
-refuses to start if that file already exists; a file created there while the
-run is going is replaced, see M2 MINOR-1 in TODO.md) and exits 0 when the run answered, 1
-for any other end (the trace is still written), 2 for bad input. Budgets:
+refuses to start if that file already exists, and never overwrites one created
+there while the run is going: it then exits 2 and names the temp file beside it
+that holds this run's trace) and exits 0 when the run answered, 1 for any other
+end (the trace is still written), 2 for bad input. Budgets:
 `--max-steps` (default 8), `--max-tool-calls`, `--max-tokens`, `--deadline-s`.
 `--allow-tool NAME` (repeatable) gives the task a tool allowlist: calls to
 other tools are refused before they run (each names a tool of the run).

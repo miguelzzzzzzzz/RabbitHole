@@ -1,6 +1,8 @@
 """Write and read JSONL trace files.
 
-`write_trace` saves a complete `Trace` atomically. `TraceWriter` streams
+`write_trace` saves a complete `Trace` atomically, replacing any file at the
+path. `publish_trace` saves it atomically without ever replacing one: the
+trace appears complete under its name or not at all. `TraceWriter` streams
 one span per line as a run progresses, so a crash leaves every finished span
 on disk; reading such a file fails with a clear "incomplete" error rather
 than returning a partial trace. `read_trace`/`loads_trace` check the header's
@@ -43,6 +45,24 @@ class TraceSchemaVersionError(TraceError):
             f"(this reader understands schema_version {SCHEMA_VERSION})"
         )
         self.found = found
+
+
+class TracePublishError(Exception):
+    """`publish_trace` could not put the trace at ``path``; it is kept at ``kept``.
+
+    ``exists`` is true when another file took ``path`` first (it is left as it was).
+    """
+
+    def __init__(self, path: Path, kept: Path, cause: OSError) -> None:
+        self.path = path
+        self.kept = kept
+        self.exists = isinstance(cause, FileExistsError)
+        reason = (
+            "another file appeared there first; it was not overwritten"
+            if self.exists
+            else f"cannot link it into place: {cause.strerror or cause}"
+        )
+        super().__init__(f"{path}: {reason}; this trace is kept at {kept}")
 
 
 def _first_error(exc: ValidationError) -> str:
@@ -134,6 +154,35 @@ def write_trace(trace: Trace, path: str | os.PathLike[str]) -> None:
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+
+
+def publish_trace(trace: Trace, path: str | os.PathLike[str]) -> None:
+    """Write ``trace`` to the new file ``path``; never replace an existing file.
+
+    The trace is written and fsynced to a temp file in the same directory, then
+    hard-linked to ``path`` (``os.link`` fails if ``path`` exists, with no window
+    in which a check and a write could race), then the temp name is removed. So
+    a reader sees either no file or the complete trace, and a file created at
+    ``path`` meanwhile, e.g. by a concurrent run, is left alone. If the link
+    fails the trace is not lost: `TracePublishError` names the temp file that
+    holds it. If writing the temp file fails, it is removed and the error raised.
+    """
+    p = Path(path)
+    fd, tmp_name = tempfile.mkstemp(dir=p.parent, prefix=f".{p.name}.", suffix=".tmp")
+    tmp = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(dumps_trace(trace))
+            fh.flush()
+            os.fsync(fh.fileno())
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    try:
+        os.link(tmp, p)
+    except OSError as exc:
+        raise TracePublishError(p, tmp, exc) from exc
+    tmp.unlink()
 
 
 class TraceWriter:

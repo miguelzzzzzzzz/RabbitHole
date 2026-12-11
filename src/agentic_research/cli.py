@@ -49,7 +49,7 @@ from agentic_research.tools.fetch import (
 )
 from agentic_research.tools.pages import bind_page_documents, build_page_documents
 from agentic_research.tools.registry import ToolRegistry
-from agentic_research.trace import TraceError, read_trace, write_trace
+from agentic_research.trace import TraceError, TracePublishError, publish_trace, read_trace
 from agentic_research.trace.schema import CorpusConfig, ToolFormat
 from agentic_research.trace.show import format_trace
 
@@ -354,8 +354,13 @@ def _run(args: argparse.Namespace) -> int:
         )
     )
     trace_out.parent.mkdir(parents=True, exist_ok=True)
-    write_trace(traced.trace, trace_out)
     state = traced.state
+    try:
+        publish_trace(traced.trace, trace_out)
+    except TracePublishError as exc:
+        # Checked before the run, so another process created the file since (or
+        # the directory has no hard links). Its file is left alone; ours is kept.
+        return _fail(f"run {run_id} ended {state.terminal_label}, but {exc}")
     if backend is not None:
         print(f"corpus: {backend.corpus_id} ({backend.mode}), verifier: {verifier_name}")
     if fetch is not None:
