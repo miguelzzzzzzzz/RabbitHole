@@ -206,6 +206,13 @@ Numbers appear here only when they come from a committed report under
 they are not a claim that tool calls are 100% reliable (that comes from
 parse-failure counts over M2+ runs).
 
+Graders are deterministic programs over the run result, its trace and the
+gold labels; no model grades anything. Written so far (M4, in progress):
+the answer grader `agentic_research.eval.answers` (HotpotQA EM/F1, checked
+against the official script's functions; numeric tolerance; set match;
+abstention, where only a run that gave up counts). No eval has been run with
+it yet.
+
 | Run | Model | Status |
 | --- | --- | --- |
 | M1 tool-calling probe (`native` vs `json`, 20 prompts) | Qwen3-1.7B Q4_K_M, local CPU | smoke-only: run 1 native 20/20 json 10/20; run 2 (after review fixes, `--reasoning-format none`) native 20/20 json 6/20 → default stays `native` ([run1](evals/results/m1-toolcall-probe-20261106T011244Z.json), [run2](evals/results/m1-toolcall-probe-20261107T011142Z.json)) |
@@ -233,4 +240,6 @@ The fast suite blocks network access, so it never calls a model.
 
 ## License
 
-MIT, see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE). `tests/hotpot_official.py` is a reference copy
+of the official HotpotQA answer metrics (Apache License 2.0, see its header),
+used only by the parity tests.

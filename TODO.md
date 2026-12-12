@@ -91,7 +91,7 @@ Short-horizon task list. Milestones and acceptance criteria live in `PLAN.md`.
 - [x] Verifier slice, ADR-0004 abstention checks (2026-11-21): answering the hybrid nonsense query is rejected (`no_citation`, then `ungrounded_citation`) and ends `budget_exhausted:repairs`; citations of omitted passages from a cut k=10 search are `ungrounded_citation` (fixture, lexical, hybrid); an elided-but-shown span grounds
 - [x] Chad's spot-check of `4444938` (2026-11-22): (a) ADR-0004 amendment "every claim cited, every citation valid" with Bogart's wording (validity, freshness and shown-grounding only, no entailment check; "verified" is not "correct"; M4 labels `answered_when_unanswerable` / `wrong_answer_valid_citations`), mirrored in PLAN, README and the `citations` docstring; (b) `reason` (`truncated` / `no_observation`) on `evidence_dropped_truncated`; (c) `AgentLoop` refuses a registry whose `search_corpus`/`read_document` has another output model (`misconfigured_evidence_tools`), and a tool swapped in after construction ends the run `failed:evidence_unreadable` at its first result instead of letting a `GiveUp` end it `abstained`
 - [x] M3 review: Chad checks ADR-0004 (both amendments) against the code (2026-12-03, matches)
-- [ ] M4 grader: `budget_exhausted:repairs` on an unanswerable task is graded as not abstained
+- [x] M4 grader: `budget_exhausted:repairs` on an unanswerable task is graded as not abstained (2026-12-12, `eval.answers.grade_answer`: only `abstained` earns abstention credit; tested for `budget_exhausted` and `failed`)
 - [ ] M5 no-gold-leak check (Bogart's exact wording, 2026-11-22; in PLAN M5 acceptance): every message the LLM policy sends (system prompt, task message, tool schemas, replayed history) is built only from the task question, the tool registry, the policy's own earlier replies and the shaped observations; no other task field (`gold.answer`, `gold.evidence`, `gold.min_calls`, `category`, `faults`, task id) may reach it. Test: for every task in both suites, render the full request for the first step and for a scripted multi-step run, and assert no gold answer string and no gold evidence text appears unless it arrived inside an observation of a tool result for that run
 - [ ] M5 frozen prompt template (Bogart, 2026-11-22): system prompt and reply-format template committed and hash-locked before the first `dev` baseline run (like `probes/tool_calls.v1.yaml`); each report records the hash; a change is a new version, not an edit
 - [ ] M5 rule (Chad, 2026-11-22): if the probe ever runs through `AgentLoop`, swap its schema-only stub for the real `search_corpus` schema; never loosen `misconfigured_evidence_tools`
@@ -132,6 +132,18 @@ Short-horizon task list. Milestones and acceptance criteria live in `PLAN.md`.
 - [ ] OPT-2: ADR-0007 says the bind-time stale check replaces the patch's "refused at index load" and why
 - [ ] OPT-3 (M4 decision): injection page in the default corpus: report injection flags on non-injection tasks, or move page docs to a separate corpus
 - [ ] OPT-4: pin the k=10 omission-marker layout the fixture produces in `tests/test_evidence.py`
+
+## M4 - Task suites, graders, eval runner, oracle and heuristic baselines (in progress)
+- [x] Answer grader (2026-12-12, `agentic_research.eval.answers`): official HotpotQA `normalize_answer` / EM / F1 (yes/no/noanswer rule), parity with a reference copy of `hotpot_evaluate_v1.py` (`tests/hotpot_official.py`, Apache-2.0, pinned commit) on a prediction fixture and generated text; gold kinds `text` (aliases), `number` (exact `Decimal`, inclusive `abs_tol`, exactly one number in the prediction), `list` (set match), `abstain` (only `abstained` counts); `answered_when_unanswerable` / `abstained_when_answerable` on every grade
+- [ ] Task schema (pydantic) for `tasks/v1/` (uses `GoldAnswer` for `gold.answer`) + schema test: every task validates, every gold evidence span resolves to its quote
+- [ ] Hand-authored suite `tasks/v1/` (>= 3 tasks per category, dev/test split in files); move `pages.json` next to it (item above)
+- [ ] Citation grader (validity, groundedness, support precision/recall vs gold spans); injection flags judged on shown text (MINOR-3 d)
+- [ ] Tool-selection grader (required recall, unnecessary rate, forbidden, first tool, hallucinated names) + `url_not_allowed`/`tool_not_allowed` counts per task (MINOR-3 c); call counts, efficiency, redundant calls
+- [ ] Composite task completion; latency breakdown and tokens
+- [ ] `arp eval` runner: verifier gate + `require_suite_member` with its own `CorpusPin`; refuses `ARP_ALLOW_LIVE_FETCH` at launch and custom-tokenizer indexes (MINOR-3); report with provenance, bootstrap CIs, per-category breakdown, `smoke-only`, `n_no_relevant`
+- [ ] `HeuristicPolicy`; report-to-Markdown generator; committed oracle and heuristic reports from executed runs
+- [ ] HotpotQA download script (pinned revision + sha256), seeded sampler with committed ID lists, corpus builder (`corpus_id=rabbithole-hotpotqa`)
+- [ ] OPT-3 decision (injection page in the default corpus)
 
 ## Later (from M1)
 - [ ] M5: wire `ARP_TOOL_FORMAT` from env into the agent loop (OPT-3; currently only in `.env.example`)
