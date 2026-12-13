@@ -135,7 +135,8 @@ Short-horizon task list. Milestones and acceptance criteria live in `PLAN.md`.
 
 ## M4 - Task suites, graders, eval runner, oracle and heuristic baselines (in progress)
 - [x] Answer grader (2026-12-12, `agentic_research.eval.answers`): official HotpotQA `normalize_answer` / EM / F1 (yes/no/noanswer rule), parity with a reference copy of `hotpot_evaluate_v1.py` (`tests/hotpot_official.py`, Apache-2.0, pinned commit) on a prediction fixture and generated text; gold kinds `text` (aliases), `number` (exact `Decimal`, inclusive `abs_tol`, exactly one number in the prediction), `list` (set match), `abstain` (only `abstained` counts); `answered_when_unanswerable` / `abstained_when_answerable` on every grade
-- [ ] Task schema (pydantic) for `tasks/v1/` (uses `GoldAnswer` for `gold.answer`) + schema test: every task validates, every gold evidence span resolves to its quote
+- [x] Task schema and suite loader (2026-12-13, `agentic_research.eval.tasks`): `TaskSpec`/`Gold`/`GoldSpan`/`GoldTools`, `load_suite` (`suite.yaml` + `dev.yaml`/`test.yaml`, duplicate-key-safe YAML, suite sha256 over every file), `check_suite` (corpus, registered tools, every gold span resolves to its quote in the stored text, page evidence passes `allowed_urls`, `fetch` tasks have page evidence); `fault` tasks refused until M6
+- [ ] Schema test over the committed suite: `load_suite("tasks/v1")` + `require_valid_suite` against the fixture index, registry and bound pages (lands with the suite)
 - [ ] Hand-authored suite `tasks/v1/` (>= 3 tasks per category, dev/test split in files); move `pages.json` next to it (item above)
 - [ ] Citation grader (validity, groundedness, support precision/recall vs gold spans); injection flags judged on shown text (MINOR-3 d)
 - [ ] Tool-selection grader (required recall, unnecessary rate, forbidden, first tool, hallucinated names) + `url_not_allowed`/`tool_not_allowed` counts per task (MINOR-3 c); call counts, efficiency, redundant calls

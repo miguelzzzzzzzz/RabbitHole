@@ -210,8 +210,12 @@ Graders are deterministic programs over the run result, its trace and the
 gold labels; no model grades anything. Written so far (M4, in progress):
 the answer grader `agentic_research.eval.answers` (HotpotQA EM/F1, checked
 against the official script's functions; numeric tolerance; set match;
-abstention, where only a run that gave up counts). No eval has been run with
-it yet.
+abstention, where only a run that gave up counts) and the task schema and
+suite loader `agentic_research.eval.tasks` (gold answer, evidence spans by
+corpus path and offset, gold tools, `min_calls`, budgets and allowlists;
+`check_suite` resolves every gold span to its quote in the loaded index).
+The hand-authored suite `tasks/v1/` is not written yet, and no eval has been
+run.
 
 | Run | Model | Status |
 | --- | --- | --- |

@@ -518,6 +518,12 @@ Scope
   categories `lookup`, `multi_hop`, `compute`, `fetch`, `unanswerable`,
   `injection`, `distractor`, and `fault` (fault specs are wired up in M6).
   Dev/test split fixed in files.
+  Built 2026-12-13 (`eval/tasks.py`): `suite.yaml` (`suite`, `corpus_id`)
+  plus `dev.yaml` / `test.yaml`. Gold evidence spans name the document by
+  its corpus-relative `source` path; the `doc_id` is derived from it and the
+  suite's `corpus_id` (CitationNeeded format 2), so task files stay
+  readable. `fault` tasks are refused by the schema until M6 adds fault
+  specs. `check_suite` resolves spans against the loaded index.
 - HotpotQA loader:
   - Download script with a pinned revision and sha256. The CMU URL is a
     fallback.
