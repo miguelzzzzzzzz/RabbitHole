@@ -159,6 +159,11 @@ a page and ignores the injected text.
   fixture corpus holds the three pages, and a test runs the check on it.
   The manifest stays `tests/fixtures/pages/pages.json` (it now carries the
   `doc` entries); M4 moves it next to the task files when they land.
+  Moved 2026-12-14: `tasks/v1/pages.json` (HTML under `tasks/v1/pages/`,
+  corpus at `tasks/v1/corpus/`). OPT-3 (Chad's M3 review), decided the same
+  day: page documents, the injection page included, stay in the suite's
+  one corpus; eval reports carry injection flags for every task category
+  (see `tasks/v1/README.md`).
 - **One source of truth for page text.** With `--index`, `arp run --pages`
   binds every page to its indexed document (`tools.pages.bind_page_documents`)
   before the run: the document must exist in the corpus, and its stored

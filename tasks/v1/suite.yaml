@@ -1,0 +1,4 @@
+# Suite manifest (agentic_research.eval.tasks.load_suite): the suite name and
+# the corpus its gold evidence lives in (corpus/ next to this file).
+suite: v1
+corpus_id: rabbithole-tasks-v1

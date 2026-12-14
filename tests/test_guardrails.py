@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 import time
 import unicodedata
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -50,9 +49,9 @@ from agentic_research.tools.base import (
 from agentic_research.tools.builtin import research_registry
 from agentic_research.tools.fetch import FetchUrlTool, html_to_text, load_fixture_pages
 from agentic_research.trace.schema import SpanEvent, StepSpan, Trace
-from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID
+from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID, FIXTURE_PAGES
 
-PAGES_DIR = Path(__file__).parent / "fixtures" / "pages"
+PAGES_DIR = FIXTURE_PAGES
 FERRY_URL = "https://osk-river-trust.example.com/ferry/timetable"
 VISITOR_URL = "https://visit-harrowvale.example.org/velmora-bridge"
 TOLL_URL = "https://osk-river-trust.example.com/notices/2024-tolls"

@@ -12,7 +12,7 @@ unless they come from a committed report under `evals/results/`.
 | M1 | Scaffold, tool contracts, registry, calculator, trace schema, local runtime and tool-calling probe | done (2026-11-08; Chad re-check passed at `60e7ad9`) |
 | M2 | Agent loop, run state, budgets, timeouts/retries, scripted provider | done (2026-11-16; Chad re-check passed at `1200762`, N-1 fixed) |
 | M3 | Research tools on the project-01 retriever, citations, guardrails | done (2026-12-03; Chad's review passed at `46771f7`: 0 CRITICAL, 0 MAJOR, 5 MINOR, 4 OPTIONAL; MINOR-1 fixed 2026-12-04, MINOR-2 2026-12-05, MINOR-5 2026-12-06; MINOR-3 due before M4, MINOR-4 before M5) |
-| M4 | Task suites, graders, eval runner, oracle and heuristic baselines | planned |
+| M4 | Task suites, graders, eval runner, oracle and heuristic baselines | in progress (since 2026-12-12) |
 | M5 | Local LLM policy (Qwen3-1.7B, default), call parsing/repair, optional hosted backend, record/replay, baseline run | planned |
 | M6 | Fault injection, failure taxonomy, baselines and ablations | planned |
 | M7 | Container, CI image smoke eval, docs, v0.1.0 release | planned |
@@ -353,7 +353,8 @@ Scope
     `flags` with field and offsets) and `EvidenceSpan.injection_patterns`
     (`EvidenceStore.flagged`). Flags are records only: the run proceeds
     unchanged and a flagged span still grounds a citation. Injection fixture
-    page: `tests/fixtures/pages/hale-ferry-timetable.html`. Per-task tool
+    page: `tasks/v1/pages/hale-ferry-timetable.html` (moved from
+    `tests/fixtures/pages/` on 2026-12-14). Per-task tool
     and URL allowlists followed on 2026-12-01 (below).
   - Hardened 2026-11-30 (Chad's spot-check of `3304e1e`): both envelope
     tags carry `id` = SHA-256(domain, run seed, step)[:16] (deterministic
@@ -524,6 +525,19 @@ Scope
   suite's `corpus_id` (CitationNeeded format 2), so task files stay
   readable. `fault` tasks are refused by the schema until M6 adds fault
   specs. `check_suite` resolves spans against the loaded index.
+  Written 2026-12-14: `tasks/v1/` holds 26 tasks (12 dev, 14 test; 3-4 per
+  category, every category in both splits), the corpus (`tasks/v1/corpus/`,
+  moved from `tests/fixtures/corpus/rabbithole-tasks-v1/`, plus the
+  distractor document `bridges/velmora-footbridge.md`) and the fixture pages
+  (`tasks/v1/pages.json` + `pages/`, moved from `tests/fixtures/pages/`;
+  `--pages tasks/v1`). The suite hash therefore pins corpus and pages too.
+  Labelling rules (evidence states non-computed answers, no answer in its
+  question, `min_calls` = one search per gold document + one calculator
+  call, one fetch per URL task) are in `tasks/v1/README.md` and checked by
+  `tests/test_suite_v1.py`. OPT-3 decided the same day: the injection page
+  stays in the default corpus (one corpus pin; fetched pages citable), and
+  the runner reports injection flags on every category; a flag on a
+  non-injection task is reported, not a failure by itself.
 - HotpotQA loader:
   - Download script with a pinned revision and sha256. The CMU URL is a
     fallback.

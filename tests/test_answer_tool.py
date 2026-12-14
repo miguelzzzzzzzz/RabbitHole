@@ -348,7 +348,11 @@ async def test_a_parsed_final_answer_call_is_accepted_by_the_citation_verifier()
     loop = AgentLoop(
         OraclePolicy(
             [
-                ToolCall(tool="search_corpus", args={"query": "Velmora Bridge designed", "k": 3}),
+                # "engineer": the Velmora Footbridge distractor also says "designed".
+                ToolCall(
+                    tool="search_corpus",
+                    args={"query": "Velmora Bridge designed engineer", "k": 3},
+                ),
                 answer,
             ]
         ),

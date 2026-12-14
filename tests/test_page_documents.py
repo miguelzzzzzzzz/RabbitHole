@@ -56,9 +56,9 @@ from agentic_research.tools.pages import (
 )
 from agentic_research.tools.read import ReadDocumentOutput
 from agentic_research.trace import FETCH_CONFIG_EVENT, read_trace
-from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID, build_index
+from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID, FIXTURE_PAGES, build_index
 
-PAGES_DIR = Path(__file__).parent / "fixtures" / "pages"
+PAGES_DIR = FIXTURE_PAGES
 VELMORA_URL = "https://visit-harrowvale.example.org/velmora-bridge"
 FERRY_URL = "https://osk-river-trust.example.com/ferry/timetable"
 VELMORA_DOC = "pages/velmora-visitor-centre.txt"
@@ -96,8 +96,10 @@ def _stored_jsonl(index_dir: Path) -> dict[str, dict[str, Any]]:
 
 
 def _copy_pages(tmp_path: Path) -> Path:
+    """A copy of the ``--pages`` directory: ``pages.json`` and the HTML under ``pages/``."""
     pages = tmp_path / "pages-src"
-    shutil.copytree(PAGES_DIR, pages)
+    shutil.copytree(PAGES_DIR / "pages", pages / "pages")
+    shutil.copy2(PAGES_DIR / "pages.json", pages / "pages.json")
     return pages
 
 
@@ -253,8 +255,8 @@ def test_html_changed_after_indexing_is_refused_until_rebuilt(
 ) -> None:
     # PLAN M3: tampered page HTML after indexing is refused, and the build regenerates.
     pages = _copy_pages(tmp_path)
-    html = (pages / "velmora-visitor-centre.html").read_text(encoding="utf-8")
-    (pages / "velmora-visitor-centre.html").write_text(
+    html = (pages / "pages" / "velmora-visitor-centre.html").read_text(encoding="utf-8")
+    (pages / "pages" / "velmora-visitor-centre.html").write_text(
         html.replace("1986", "1987"), encoding="utf-8"
     )
     tampered = load_page_manifest(pages)
@@ -708,7 +710,7 @@ def test_arp_run_refuses_a_stale_page(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], index_dir: Path
 ) -> None:
     pages = _copy_pages(tmp_path)
-    path = pages / "osk-toll-notice.html"
+    path = pages / "pages" / "osk-toll-notice.html"
     path.write_text(path.read_text(encoding="utf-8").replace("4 crowns", "5 crowns"), "utf-8")
     code, out = _run_cli(
         tmp_path,
@@ -770,7 +772,7 @@ def _rebuilt(
 ) -> tuple[RagEngineBackend, FetchUrlTool, PageBuildReport]:
     """Edit the Velmora page HTML, rebuild page docs and the index, bind the pages."""
     pages_dir = _copy_pages(tmp_path)
-    html = pages_dir / "velmora-visitor-centre.html"
+    html = pages_dir / "pages" / "velmora-visitor-centre.html"
     source = html.read_text(encoding="utf-8")
     assert old in source
     html.write_text(source.replace(old, new), encoding="utf-8")

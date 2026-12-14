@@ -31,9 +31,9 @@ from agentic_research.eval import (
 from agentic_research.tools.builtin import catalog_registry
 from agentic_research.tools.fetch import load_page_manifest
 from agentic_research.tools.pages import bind_page_documents
-from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID, build_index
+from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID, FIXTURE_PAGES, build_index
 
-PAGES_DIR = Path(__file__).parent / "fixtures" / "pages"
+PAGES_DIR = FIXTURE_PAGES
 TOOLS = frozenset(catalog_registry().names)
 BRIDGE = "bridges/velmora-bridge.md"
 PERSON = "people/ilse-tarkand.md"

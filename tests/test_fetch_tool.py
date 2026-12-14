@@ -41,9 +41,9 @@ from agentic_research.tools.fetch import (
     normalize_url,
     plain_text,
 )
-from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID
+from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID, FIXTURE_PAGES
 
-PAGES_DIR = Path(__file__).parent / "fixtures" / "pages"
+PAGES_DIR = FIXTURE_PAGES
 VISITOR_URL = "https://visit-harrowvale.example.org/velmora-bridge"
 TOLL_URL = "https://osk-river-trust.example.com/notices/2024-tolls"
 FERRY_URL = "https://osk-river-trust.example.com/ferry/timetable"

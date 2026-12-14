@@ -57,10 +57,10 @@ from agentic_research.trace import (
     write_trace,
 )
 from agentic_research.trace.show import format_trace
-from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID
+from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID, FIXTURE_PAGES
 
 FIXTURES = Path(__file__).parent / "fixtures"
-PAGES_DIR = FIXTURES / "pages"
+PAGES_DIR = FIXTURE_PAGES
 TWO_STEP = FIXTURES / "scripts" / "two_step.json"
 VISITOR_URL = "https://visit-harrowvale.example.org/velmora-bridge"
 FERRY_URL = "https://osk-river-trust.example.com/ferry/timetable"

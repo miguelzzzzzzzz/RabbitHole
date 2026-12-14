@@ -1,7 +1,7 @@
 """``arp run`` with ``fetch_url`` (``--pages DIR``, the live-fetch environment
 and ``--allow-url``) and the run span's ``fetch_config`` event (ADR-0007).
 
-No model calls and no network: pages come from ``tests/fixtures/pages``, and
+No model calls and no network: pages come from the suite's ``tasks/v1/pages.json``, and
 the live-fetch cases use the socket recorder to show that no socket is opened
 for a host outside ``ARP_FETCH_ALLOWLIST``.
 """
@@ -39,9 +39,9 @@ from agentic_research.trace import (
     Trace,
     read_trace,
 )
-from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID, build_index
+from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID, FIXTURE_PAGES, build_index
 
-PAGES_DIR = Path(__file__).parent / "fixtures" / "pages"
+PAGES_DIR = FIXTURE_PAGES
 VELMORA_URL = "https://visit-harrowvale.example.org/velmora-bridge"
 TOLL_URL = "https://osk-river-trust.example.com/notices/2024-tolls"
 FERRY_URL = "https://osk-river-trust.example.com/ferry/timetable"
@@ -124,7 +124,9 @@ def test_pages_give_the_run_fetch_url_over_fixture_pages(
     assert span.tool == FETCH_URL and span.error is None and span.output is not None
     assert span.output["origin"] == "fixture"
     assert span.output["url"] == VELMORA_URL
-    page = html_to_text((PAGES_DIR / "velmora-visitor-centre.html").read_text(encoding="utf-8"))
+    page = html_to_text(
+        (PAGES_DIR / "pages" / "velmora-visitor-centre.html").read_text(encoding="utf-8")
+    )
     assert span.output["text"] == page.text and span.output["content_hash"] == page.content_hash
 
 
@@ -217,7 +219,9 @@ def test_citing_a_page_under_a_made_up_doc_id_is_invalid(
     # see test_page_documents.py), but a citation must use the doc_id fetch_url
     # returned: an unknown doc_id is invalid_citation (ADR-0007 amendment).
     index = build_index(FIXTURE_CORPUS, tmp_path / "index", FIXTURE_CORPUS_ID)
-    page = html_to_text((PAGES_DIR / "velmora-visitor-centre.html").read_text(encoding="utf-8"))
+    page = html_to_text(
+        (PAGES_DIR / "pages" / "velmora-visitor-centre.html").read_text(encoding="utf-8")
+    )
     quote = "It opened in 1986, on the bridge's 75th anniversary."
     start = page.text.index(quote)
     citation = {

@@ -93,7 +93,7 @@ arp trace show traces/demo.jsonl
 
 # A run over a CitationNeeded format-2 index: search_corpus + read_document,
 # final answers checked by the citation verifier (offline hashing embedder)
-rag-engine index tests/fixtures/corpus/rabbithole-tasks-v1 --out /tmp/rh-index \
+rag-engine index tasks/v1/corpus --out /tmp/rh-index \
   --corpus-id rabbithole-tasks-v1 --embedder hashing
 arp run --provider oracle --trajectory tests/fixtures/trajectories/velmora_designer.json \
   --question "Who designed the Velmora Bridge?" \
@@ -103,14 +103,14 @@ arp run --provider oracle --trajectory tests/fixtures/trajectories/velmora_desig
 # (live fetch stays off unless ARP_ALLOW_LIVE_FETCH=true)
 arp run --provider oracle --trajectory tests/fixtures/trajectories/visitor_centre_fetch.json \
   --question "When did the Velmora Bridge visitor centre open?" \
-  --pages tests/fixtures/pages --allow-url https://visit-harrowvale.example.org/ --run-id visitor
+  --pages tasks/v1 --allow-url https://visit-harrowvale.example.org/ --run-id visitor
 
 # Fixture pages are corpus documents: keep their text in the corpus up to date
 # (then rebuild the index), and a fetched page can be cited
-arp pages build --pages tests/fixtures/pages --corpus tests/fixtures/corpus/rabbithole-tasks-v1 --check
+arp pages build --pages tasks/v1 --corpus tasks/v1/corpus --check
 arp run --provider oracle --trajectory tests/fixtures/trajectories/visitor_centre_cited.json \
   --question "When did the Velmora Bridge visitor centre open?" \
-  --pages tests/fixtures/pages --index /tmp/rh-index --corpus-id rabbithole-tasks-v1 --run-id cited
+  --pages tasks/v1 --index /tmp/rh-index --corpus-id rabbithole-tasks-v1 --run-id cited
 ```
 
 `arp run` writes `traces/<run-id>.jsonl` unless `--trace-out` is given (it
@@ -214,8 +214,11 @@ abstention, where only a run that gave up counts) and the task schema and
 suite loader `agentic_research.eval.tasks` (gold answer, evidence spans by
 corpus path and offset, gold tools, `min_calls`, budgets and allowlists;
 `check_suite` resolves every gold span to its quote in the loaded index).
-The hand-authored suite `tasks/v1/` is not written yet, and no eval has been
-run.
+The hand-authored suite `tasks/v1/` (26 fictional tasks over the
+`tasks/v1/corpus/` corpus and fixture pages, 12 dev and 14 test, every
+category but `fault` in both splits; see [tasks/v1/README.md](tasks/v1/README.md))
+is checked by `tests/test_suite_v1.py`. No eval has been run: the runner,
+the citation and tool graders and the baselines are still to come.
 
 | Run | Model | Status |
 | --- | --- | --- |

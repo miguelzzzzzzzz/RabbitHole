@@ -58,11 +58,11 @@ from agentic_research.trace import (
     require_same_corpus,
     require_suite_member,
 )
-from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID, build_index
+from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID, FIXTURE_PAGES, build_index
 
 FIXTURES = Path(__file__).parent / "fixtures"
 VELMORA = FIXTURES / "trajectories" / "velmora_designer.json"
-PAGES_DIR = FIXTURES / "pages"
+PAGES_DIR = FIXTURE_PAGES
 QUESTION = "Who designed the Velmora Bridge?"
 SHA_A = "a" * 64
 SHA_B = "b" * 64

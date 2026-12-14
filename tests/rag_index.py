@@ -13,8 +13,12 @@ from rag_engine.config import ChunkingConfig, IngestionConfig
 from rag_engine.ingestion import ingest_path
 from rag_engine.retrieval import DenseRetriever, HashingEmbedder, LexicalRetriever, save_index
 
-FIXTURE_CORPUS = Path(__file__).resolve().parent / "fixtures" / "corpus" / "rabbithole-tasks-v1"
+#: The committed task suite; its corpus and fixture pages live next to the tasks.
+SUITE_V1 = Path(__file__).resolve().parent.parent / "tasks" / "v1"
+FIXTURE_CORPUS = SUITE_V1 / "corpus"
 FIXTURE_CORPUS_ID = "rabbithole-tasks-v1"
+#: The ``--pages`` directory: ``pages.json`` names ``pages/<slug>.html`` under it.
+FIXTURE_PAGES = SUITE_V1
 
 
 #: Small chunks so each fixture document yields several passages.

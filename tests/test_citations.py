@@ -396,8 +396,10 @@ async def test_hits_that_disagree_with_the_stored_text_are_never_evidence(
     backend: SearchBackend, stale: bool
 ) -> None:
     citation = _designer_citation(backend)
-    search = ToolCall(tool="search_corpus", args={"query": "Velmora Bridge designed", "k": 3})
-    hits = backend.search("Velmora Bridge designed", 3)
+    # "engineer": the Velmora Footbridge distractor also says "designed".
+    query = "Velmora Bridge designed engineer"
+    search = ToolCall(tool="search_corpus", args={"query": query, "k": 3})
+    hits = backend.search(query, 3)
     # Precondition: a consistent hit covers the cited span, so search alone grounds it.
     assert any(
         p.doc_id == VELMORA_DOC_ID and p.start_char <= citation.start and citation.end <= p.end_char
