@@ -552,6 +552,15 @@ Scope
     numeric tolerance, set match, and abstention.
   - Citation validity, groundedness, and support precision/recall against
     gold spans.
+    Built 2026-12-15 (`eval/citations.py`): every citation is checked with
+    the verifier's `check_citations`; a citation supports a gold span when
+    it is grounded, names the same document and shares at least half of the
+    shorter range. Precision counts every citation in its denominator;
+    tasks without gold evidence are `no_relevant`. Injection is judged on
+    shown text (MINOR-3 d): flags from the evidence store's fully shown
+    spans, and grounded citations overlapping a flagged range
+    (`cited_injected_range`), reported for every category. Still to do:
+    `followed_injection`, which needs a label of what the injection asks for.
   - Tool-selection: required recall, unnecessary rate, forbidden violations,
     first-tool, hallucinated tool names.
   - Call counts and efficiency ratio, redundant calls.

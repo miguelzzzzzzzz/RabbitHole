@@ -19,6 +19,13 @@ from agentic_research.eval.answers import (
     split_list_answer,
     token_f1,
 )
+from agentic_research.eval.citations import (
+    CitationGrade,
+    CitedInjection,
+    accepted_answer,
+    grade_citations,
+    supports,
+)
 from agentic_research.eval.tasks import (
     SPLITS,
     SUITE_FILE,
@@ -40,6 +47,8 @@ __all__ = [
     "SUITE_FILE",
     "AbstainGold",
     "AnswerGrade",
+    "CitationGrade",
+    "CitedInjection",
     "Gold",
     "GoldAnswer",
     "GoldSpan",
@@ -53,13 +62,16 @@ __all__ = [
     "TaskSuiteError",
     "TextGold",
     "TokenF1",
+    "accepted_answer",
     "check_suite",
     "exact_match",
     "extract_number",
     "grade_answer",
+    "grade_citations",
     "load_suite",
     "normalize_answer",
     "require_valid_suite",
     "split_list_answer",
+    "supports",
     "token_f1",
 ]
