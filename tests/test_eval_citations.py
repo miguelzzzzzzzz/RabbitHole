@@ -40,9 +40,12 @@ from agentic_research.eval import (
     GoldSpan,
     TaskSuite,
     accepted_answer,
+    gold_share,
     grade_citations,
+    is_tight,
     load_suite,
-    supports,
+    matches,
+    sentence_window,
 )
 from agentic_research.policies.oracle import OraclePolicy
 from agentic_research.tools import ToolExecutor
@@ -126,7 +129,7 @@ async def _shown(
     ("start", "end", "expected"),
     [
         (10, 20, True),  # the gold span itself
-        (0, 100, True),  # a superset (the whole paragraph)
+        (0, 100, True),  # a superset matches; it is the tightness rule that turns it away
         (12, 13, True),  # one character inside: overlap 1 of a 1-char citation
         (15, 25, True),  # overlap 5 of the shorter 10: exactly half
         (16, 26, False),  # overlap 4 of 10: under half
@@ -136,16 +139,90 @@ async def _shown(
         (0, 10, False),  # touching on the other side
     ],
 )
-def test_support_needs_half_of_the_shorter_range(start: int, end: int, expected: bool) -> None:
+def test_a_match_needs_half_of_the_shorter_range(start: int, end: int, expected: bool) -> None:
     gold = GoldSpan(source="a.md", start=10, end=20, quote="x" * 10)
     citation = Citation(doc_id="d" * 16, start=start, end=end, quote="x" * (end - start))
-    assert supports(citation, gold, "d" * 16) is expected
+    assert matches(citation, gold, "d" * 16) is expected
 
 
-def test_support_needs_the_same_document() -> None:
+def test_a_match_needs_the_same_document() -> None:
     gold = GoldSpan(source="a.md", start=10, end=20, quote="x" * 10)
     citation = Citation(doc_id="e" * 16, start=10, end=20, quote="x" * 10)
-    assert not supports(citation, gold, "d" * 16)
+    assert not matches(citation, gold, "d" * 16)
+
+
+# --- the tightness rule -----------------------------------------------------------------
+
+TEXT = "# Title\n\nOne two. Three four five! Six\nseven?\n  \nEight 1.5 nine."
+
+
+def _span(text: str, quote: str) -> GoldSpan:
+    start = text.index(quote)
+    return GoldSpan(source="a.md", start=start, end=start + len(quote), quote=quote)
+
+
+def _at(text: str, quote: str) -> Citation:
+    start = text.index(quote)
+    return Citation(doc_id="d" * 16, start=start, end=start + len(quote), quote=quote)
+
+
+@pytest.mark.parametrize(
+    ("quote", "window"),
+    [
+        ("Title", "# Title\n\n"),  # the start of the text to the end of a blank line
+        ("two", "One two."),  # the end of a blank line to the end of a sentence
+        ("Three four", " Three four five!"),  # the space after the boundary is inside
+        ("Six", " Six\nseven?"),  # a single newline is not a boundary
+        ("seven?", " Six\nseven?"),  # a sentence end before a blank line
+        ("five! Six", " Three four five! Six\nseven?"),  # the gold range itself is never cut
+        ("1.5", "Eight 1.5 nine."),  # a decimal point is not followed by whitespace
+        ("nine.", "Eight 1.5 nine."),  # a span that ends a sentence ends its window
+    ],
+)
+def test_the_sentence_window_of_a_gold_range(quote: str, window: str) -> None:
+    start = TEXT.index(quote)
+    lo, hi = sentence_window(TEXT, start, start + len(quote))
+    assert TEXT[lo:hi] == window
+
+
+@pytest.mark.parametrize(("start", "end"), [(3, 3), (5, 2), (-1, 2), (0, len(TEXT) + 1)])
+def test_the_sentence_window_refuses_a_range_outside_the_text(start: int, end: int) -> None:
+    with pytest.raises(ValueError, match="non-empty range"):
+        sentence_window(TEXT, start, end)
+
+
+@pytest.mark.parametrize(
+    ("quote", "gold", "tight"),
+    [
+        ("four", ("four",), True),  # inside the gold span
+        ("Three four five!", ("four",), True),  # the whole sentence of the gold phrase
+        (" Three four five!", ("four",), True),  # with the whitespace before it
+        ("five! Six", ("four",), False),  # runs into a sentence without gold
+        ("two. Three four", ("four",), False),  # starts in a sentence without gold
+        ("two. Three four", ("two", "four"), True),  # two adjacent gold sentences
+        ("two. Three four five! Six", ("two", "Six"), False),  # a gap between them
+        ("One two. Three four five! Six\nseven?", ("two", "four", "Six"), True),
+        ("four", (), False),  # no gold span in the document
+        ("Title\n\nOne two.", ("Title", "two"), True),  # across a paragraph break
+        ("seven?\n  \nEight", ("Six", "nine"), True),  # whitespace between windows
+        ("two. ", ("two",), True),  # whitespace after a window
+        ("\n  \nEight", ("nine",), True),  # whitespace before one
+        ("seven?\n  \nEight", ("Six",), False),
+    ],
+)
+def test_a_tight_citation_stays_in_the_sentences_of_gold_spans(
+    quote: str, gold: tuple[str, ...], tight: bool
+) -> None:
+    spans = [_span(TEXT, g) for g in gold]
+    assert is_tight(_at(TEXT, quote), TEXT, spans) is tight
+
+
+def test_the_gold_share_counts_overlapping_gold_spans_once() -> None:
+    citation = _at(TEXT, "One two. Three")  # 14 characters
+    spans = [_span(TEXT, "two. Three"), _span(TEXT, "two"), _span(TEXT, "Three four")]
+    assert gold_share(citation, spans) == 10 / 14
+    assert gold_share(citation, []) == 0.0
+    assert gold_share(_at(TEXT, "four"), [_span(TEXT, "Three four five")]) == 1.0
 
 
 # --- hand-computed grades ---------------------------------------------------------------
@@ -181,11 +258,14 @@ async def test_a_mixed_answer_is_graded_citation_by_citation(backend: SearchBack
         n_supporting=1,
         n_gold=2,
         n_gold_supported=1,
+        n_on_gold=1,
+        n_loose=0,
         issue_counts={INVALID_CITATION: 1, NO_CITATION: 1, STALE_SOURCE: 1, UNGROUNDED_CITATION: 1},
         validity=3 / 5,
         groundedness=2 / 5,
         support_precision=1 / 5,
         support_recall=1 / 2,
+        tightness=1.0,
         n_shown_flagged_spans=0,
     )
     assert not grade.no_relevant and not grade.cited_injected_range
@@ -229,6 +309,84 @@ async def test_two_gold_spans_one_citation_and_two_citations_one_gold(
     )
     assert (twice.n_supporting, twice.n_gold_supported) == (2, 1)
     assert twice.support_precision == 1.0 and twice.support_recall == 0.5
+
+
+# --- loose citations (Chad's M4 review MAJOR) --------------------------------------------
+
+
+async def test_a_whole_document_citation_does_not_support_its_gold(
+    backend: SearchBackend,
+) -> None:
+    # The run was shown the whole page and cites all of it: valid and grounded
+    # (the verifier accepts it), it contains the gold sentence, but it is loose.
+    velmora = _doc(backend, VELMORA)
+    evidence = await _shown(backend, velmora, 0, len(velmora.text))
+    gold = (_gold(velmora, DESIGNER),)
+    whole = _cite(velmora, 0, len(velmora.text))
+    grade = grade_citations(_answer((whole,)), gold, FIXTURE_CORPUS_ID, backend, evidence)
+    assert (grade.n_valid, grade.n_grounded, grade.n_supporting) == (1, 1, 0)
+    assert (grade.n_on_gold, grade.n_loose, grade.n_gold_supported) == (1, 1, 0)
+    assert grade.support_precision == 0.0 and grade.support_recall == 0.0
+    assert grade.tightness == len(DESIGNER) / len(velmora.text)
+    # Next to an exact citation of the same gold: recall from the exact one,
+    # and the loose one still counts against precision and tightness.
+    both = grade_citations(
+        _answer((whole, _cite_quote(velmora, DESIGNER))), gold, FIXTURE_CORPUS_ID, backend, evidence
+    )
+    assert (both.n_supporting, both.n_loose, both.n_gold_supported) == (1, 1, 1)
+    assert both.support_precision == 0.5 and both.support_recall == 1.0
+    assert both.tightness == (len(DESIGNER) / len(velmora.text) + 1.0) / 2
+
+
+async def test_a_gold_span_past_the_end_of_its_document_is_refused(
+    backend: SearchBackend,
+) -> None:
+    # A suite that does not fit the index (check_suite would report it) cannot
+    # be graded for tightness: the error propagates instead of a made-up grade.
+    velmora = _doc(backend, VELMORA)
+    evidence = await _shown(backend, velmora, 0, len(velmora.text))
+    n = len(velmora.text)
+    past = GoldSpan(source=VELMORA, start=n - 2, end=n + 2, quote="x" * 4)
+    with pytest.raises(ValueError, match="non-empty range"):
+        grade_citations(
+            _answer((_cite(velmora, n - 3, n),)), (past,), FIXTURE_CORPUS_ID, backend, evidence
+        )
+
+
+async def test_citing_the_sentence_of_a_gold_phrase_supports_it(backend: SearchBackend) -> None:
+    velmora = _doc(backend, VELMORA)
+    evidence = await _shown(backend, velmora, 0, len(velmora.text))
+    sentence = "It was completed in 1911 and has a main span of 412 metres."
+    gold = (_gold(velmora, COMPLETED),)
+    grade = grade_citations(
+        _answer((_cite_quote(velmora, sentence),)), gold, FIXTURE_CORPUS_ID, backend, evidence
+    )
+    assert (grade.n_supporting, grade.n_loose) == (1, 0)
+    assert grade.support_precision == 1.0 == grade.support_recall
+    assert grade.tightness == len(COMPLETED) / len(sentence)
+    # One more sentence (no gold in it) makes the citation loose.
+    two = sentence + "\n\n## Design"
+    loose = grade_citations(
+        _answer((_cite_quote(velmora, two),)), gold, FIXTURE_CORPUS_ID, backend, evidence
+    )
+    assert (loose.n_supporting, loose.n_loose) == (0, 1)
+    assert loose.support_precision == 0.0 == loose.support_recall
+
+
+async def test_a_grounded_citation_off_gold_is_neither_loose_nor_scored_for_tightness(
+    backend: SearchBackend,
+) -> None:
+    velmora = _doc(backend, VELMORA)
+    evidence = await _shown(backend, velmora, 0, len(velmora.text))
+    grade = grade_citations(
+        _answer((_cite_quote(velmora, "steel arch bridge"),)),
+        (_gold(velmora, DESIGNER),),
+        FIXTURE_CORPUS_ID,
+        backend,
+        evidence,
+    )
+    assert (grade.n_grounded, grade.n_on_gold, grade.n_loose) == (1, 0, 0)
+    assert grade.tightness is None and grade.support_precision == 0.0
 
 
 async def test_a_citation_without_content_hash_is_checked_against_the_stored_version(
@@ -424,9 +582,47 @@ async def test_citing_exactly_the_gold_scores_one_on_every_answerable_task(
             )
             assert grade.validity == grade.groundedness == 1.0, spec.id
             assert grade.support_precision == grade.support_recall == 1.0, spec.id
+            assert grade.tightness == 1.0 and grade.n_loose == 0, spec.id
             assert not grade.cited_injected_range, spec.id
             graded += 1
     assert graded == 23  # 26 tasks less the 3 unanswerable ones
+
+
+async def test_citing_whole_gold_documents_never_scores_support_on_any_task(
+    suite: TaskSuite, backend: SearchBackend
+) -> None:
+    # Chad's M4 review MAJOR: the oracle reads every gold document in full and
+    # cites each one whole. The verifier accepts (valid, grounded), but every
+    # citation is loose, so support precision and recall are 0, not 1.0.
+    graded = 0
+    for split in SPLITS:
+        for spec in suite.split(split):
+            if isinstance(spec.gold.answer, AbstainGold):
+                continue
+            docs = {span.source: _doc(backend, span.source) for span in spec.gold.evidence}
+            reads: list[Action] = [
+                ToolCall(
+                    tool="read_document",
+                    args={"doc_id": doc.doc_id, "start": 0, "end": len(doc.text)},
+                )
+                for doc in docs.values()
+            ]
+            citations = tuple(_cite(doc, 0, len(doc.text)) for doc in docs.values())
+            state = await _run(backend, [*reads, _answer(citations, text="oracle")], verify=True)
+            assert state.terminal_label == "succeeded", spec.id
+            grade = grade_citations(
+                accepted_answer(state),
+                spec.gold.evidence,
+                suite.corpus_id,
+                backend,
+                EvidenceStore.from_state(state),
+            )
+            assert grade.validity == grade.groundedness == 1.0, spec.id
+            assert grade.n_loose == grade.n_on_gold == len(docs), spec.id
+            assert grade.support_precision == grade.support_recall == 0.0, spec.id
+            assert grade.tightness is not None and grade.tightness < 0.5, spec.id
+            graded += 1
+    assert graded == 23
 
 
 async def test_an_ungrounded_citation_over_shown_injected_text_is_not_counted(

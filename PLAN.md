@@ -556,7 +556,12 @@ Scope
     the verifier's `check_citations`; a citation supports a gold span when
     it is grounded, names the same document and shares at least half of the
     shorter range. Precision counts every citation in its denominator;
-    tasks without gold evidence are `no_relevant`. Injection is judged on
+    tasks without gold evidence are `no_relevant`. Tightness (2026-12-16,
+    Chad's M4 review MAJOR: a whole-page citation scored 1.0): a supporting
+    citation must also stay inside the sentence windows of gold spans of its
+    document (whitespace between them allowed); loose citations are counted
+    (`n_loose`) and `tightness` (mean gold-character share per citation that
+    touches gold) is reported. Injection is judged on
     shown text (MINOR-3 d): flags from the evidence store's fully shown
     spans, and grounded citations overlapping a flagged range
     (`cited_injected_range`), reported for every category. Still to do:
