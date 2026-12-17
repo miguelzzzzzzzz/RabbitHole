@@ -169,12 +169,13 @@ def _at(text: str, quote: str) -> Citation:
 @pytest.mark.parametrize(
     ("quote", "window"),
     [
-        ("Title", "# Title\n\n"),  # the start of the text to the end of a blank line
-        ("two", "One two."),  # the end of a blank line to the end of a sentence
+        ("Title", "# Title\n"),  # the start of the text to a line break
+        ("two", "One two."),  # after a blank line to the end of a sentence
         ("Three four", " Three four five!"),  # the space after the boundary is inside
-        ("Six", " Six\nseven?"),  # a single newline is not a boundary
+        ("Six", " Six\nseven?"),  # a line going on in lower case continues the sentence
         ("seven?", " Six\nseven?"),  # a sentence end before a blank line
         ("five! Six", " Three four five! Six\nseven?"),  # the gold range itself is never cut
+        ("\n  \nEight", "\n  \nEight 1.5 nine."),  # a blank line: two line breaks
         ("1.5", "Eight 1.5 nine."),  # a decimal point is not followed by whitespace
         ("nine.", "Eight 1.5 nine."),  # a span that ends a sentence ends its window
     ],
@@ -183,6 +184,67 @@ def test_the_sentence_window_of_a_gold_range(quote: str, window: str) -> None:
     start = TEXT.index(quote)
     lo, hi = sentence_window(TEXT, start, start + len(quote))
     assert TEXT[lo:hi] == window
+
+
+# Chad's M4 review MINOR-1: closing quotes and brackets after the terminal mark.
+QUOTES = (
+    'She said "Go now." He left (see map.) Then [a note?] Last \'one!\' (He said "no.")'
+    ' A "b."c d. Some "quoted" word. It\'s \u201cfine.\u201d Ok.} End.'
+)
+
+
+@pytest.mark.parametrize(
+    ("quote", "window"),
+    [
+        ("Go", 'She said "Go now."'),  # a closing double quote after the full stop
+        ("left", " He left (see map.)"),  # a closing parenthesis
+        ("note", " Then [a note?]"),  # a closing square bracket after a question mark
+        ("one", " Last 'one!'"),  # a closing single quote after an exclamation mark
+        ('said "no', ' (He said "no.")'),  # a quote and a bracket stacked
+        ("c d", ' A "b."c d.'),  # closers not followed by whitespace end nothing
+        ("word", ' Some "quoted" word.'),  # a closing quote without a terminal mark
+        ("fine", " It's \u201cfine.\u201d"),  # curly quotes (NFKC keeps them)
+        ("Ok", " Ok.}"),  # a closing brace
+        ("End", " End."),
+    ],
+)
+def test_a_sentence_ends_after_closing_quotes_and_brackets(quote: str, window: str) -> None:
+    start = QUOTES.index(quote)
+    lo, hi = sentence_window(QUOTES, start, start + len(quote))
+    assert QUOTES[lo:hi] == window
+
+
+# Chad's M4 review MINOR-2: a line is a sentence unless it goes on in lower case.
+LINES = (
+    "Toll notice\nCar\n4 crowns\nLorry\n11 crowns\nA wrapped sentence goes\non here.\n"
+    "Next Upper\nCase line\r\nWindows line\rOld Mac line\n  Indented and\n\twrapped.\n- item\n"
+    "# Heading"
+)
+
+
+@pytest.mark.parametrize(
+    ("quote", "window"),
+    [
+        ("Car", "Car\n"),  # a table cell is a line of its own
+        ("4 crowns", "4 crowns\n"),  # a line starting with a digit ends the one before
+        ("Lorry\n11", "Lorry\n11 crowns\n"),  # a gold span across lines keeps them all
+        ("goes", "A wrapped sentence goes\non here."),  # hard-wrapped prose
+        ("on here", "A wrapped sentence goes\non here."),
+        ("Upper", "Next Upper\n"),  # a wrap before an upper-case word ends a window
+        ("Case", "Case line\r\n"),  # \r\n is one line break
+        ("Windows", "Windows line\r"),  # so is a lone \r
+        ("Mac", "Old Mac line\n"),
+        ("\twrapped", "  Indented and\n\twrapped."),  # indentation is skipped
+        ("item", "- item\n"),  # a list line
+        ("Heading", "# Heading"),
+    ],
+)
+def test_a_line_break_ends_a_sentence_unless_the_next_line_is_lower_case(
+    quote: str, window: str
+) -> None:
+    start = LINES.index(quote)
+    lo, hi = sentence_window(LINES, start, start + len(quote))
+    assert LINES[lo:hi] == window
 
 
 @pytest.mark.parametrize(("start", "end"), [(3, 3), (5, 2), (-1, 2), (0, len(TEXT) + 1)])
@@ -202,6 +264,7 @@ def test_the_sentence_window_refuses_a_range_outside_the_text(start: int, end: i
         ("two. Three four", ("two", "four"), True),  # two adjacent gold sentences
         ("two. Three four five! Six", ("two", "Six"), False),  # a gap between them
         ("One two. Three four five! Six\nseven?", ("two", "four", "Six"), True),
+        ("One two. Three four five! Six\nseven?", ("two", "four", "seven"), True),
         ("four", (), False),  # no gold span in the document
         ("Title\n\nOne two.", ("Title", "two"), True),  # across a paragraph break
         ("seven?\n  \nEight", ("Six", "nine"), True),  # whitespace between windows
@@ -215,6 +278,31 @@ def test_a_tight_citation_stays_in_the_sentences_of_gold_spans(
 ) -> None:
     spans = [_span(TEXT, g) for g in gold]
     assert is_tight(_at(TEXT, quote), TEXT, spans) is tight
+
+
+@pytest.mark.parametrize(
+    ("text", "quote", "gold", "tight"),
+    [
+        # MINOR-1: a citation of a quoted gold sentence stops at the closing quote.
+        (QUOTES, 'She said "Go now."', "Go", True),
+        (QUOTES, 'She said "Go now." He', "Go", False),
+        (QUOTES, "Then [a note?] Last", "note", False),
+        (QUOTES, '(He said "no.")', 'said "no', True),
+        (QUOTES, '(He said "no.") A', 'said "no', False),
+        # MINOR-2: the gold row's window is its own lines, not the whole table.
+        (LINES, "Lorry\n11 crowns", "Lorry\n11 crowns", True),
+        (LINES, "Lorry\n11 crowns\n", "Lorry\n11 crowns", True),
+        (LINES, "Car\n4 crowns\nLorry\n11 crowns", "Lorry\n11 crowns", False),
+        (LINES, "4 crowns\nLorry", "Lorry", False),
+        (LINES, "Toll notice\nCar", "Car", False),
+        (LINES, "A wrapped sentence goes\non here.", "goes", True),
+        (LINES, "Next Upper\nCase", "Upper", False),
+    ],
+)
+def test_a_tight_citation_stops_at_closing_quotes_and_line_breaks(
+    text: str, quote: str, gold: str, tight: bool
+) -> None:
+    assert is_tight(_at(text, quote), text, [_span(text, gold)]) is tight
 
 
 def test_the_gold_share_counts_overlapping_gold_spans_once() -> None:
@@ -371,6 +459,50 @@ async def test_citing_the_sentence_of_a_gold_phrase_supports_it(backend: SearchB
     )
     assert (loose.n_supporting, loose.n_loose) == (0, 1)
     assert loose.support_precision == 0.0 == loose.support_recall
+
+
+async def test_the_gold_table_row_does_not_carry_the_rest_of_the_table(
+    suite: TaskSuite, backend: SearchBackend
+) -> None:
+    # Chad's M4 review MINOR-2 on fetch-lorry-toll: each table cell of the toll
+    # notice is a line. Citing the Lorry row supports the gold; citing the Car
+    # row with it used to fall inside one "sentence" window (the whole table)
+    # and support it too. It is now loose.
+    (gold,) = suite.task("fetch-lorry-toll").gold.evidence
+    notice = _doc(backend, gold.source)
+    evidence = await _shown(backend, notice, 0, len(notice.text))
+    row = _cite(notice, gold.start, gold.end)
+    assert row.quote == "Lorry\n11 crowns"
+    exact = grade_citations(_answer((row,)), (gold,), suite.corpus_id, backend, evidence)
+    assert exact.support_precision == exact.support_recall == 1.0
+    two_rows = _cite_quote(notice, "Car\n4 crowns\nLorry\n11 crowns")
+    loose = grade_citations(_answer((two_rows,)), (gold,), suite.corpus_id, backend, evidence)
+    assert (loose.n_on_gold, loose.n_loose, loose.n_supporting) == (1, 1, 0)
+    assert loose.support_precision == loose.support_recall == 0.0
+    # The heading line above the table is not part of the row's window either.
+    header = _cite_quote(notice, "Toll\nCar\n4 crowns\nLorry\n11 crowns")
+    assert not is_tight(header, notice.text, (gold,))
+
+
+async def test_a_wrapped_sentence_of_a_gold_phrase_still_supports_it(
+    suite: TaskSuite, backend: SearchBackend
+) -> None:
+    # The footbridge page is hard-wrapped: the gold "It was completed in 1932"
+    # sits in a sentence that goes on to the next line in lower case. Citing
+    # the whole sentence is tight; running into the next sentence is not.
+    (gold,) = suite.task("distractor-footbridge-completed").gold.evidence
+    page = _doc(backend, gold.source)
+    evidence = await _shown(backend, page, 0, len(page.text))
+    sentence = "It was completed in 1932 and has a main span\nof 38 metres."
+    grade = grade_citations(
+        _answer((_cite_quote(page, sentence),)), (gold,), suite.corpus_id, backend, evidence
+    )
+    assert (grade.n_supporting, grade.n_loose) == (1, 0)
+    assert grade.support_precision == grade.support_recall == 1.0
+    end = page.text.index(sentence) + len(sentence)
+    further = _cite(page, page.text.index(sentence), end + 4)
+    assert not further.quote[len(sentence) :].isspace()
+    assert not is_tight(further, page.text, (gold,))
 
 
 async def test_a_grounded_citation_off_gold_is_neither_loose_nor_scored_for_tightness(

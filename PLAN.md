@@ -561,7 +561,11 @@ Scope
     citation must also stay inside the sentence windows of gold spans of its
     document (whitespace between them allowed); loose citations are counted
     (`n_loose`) and `tightness` (mean gold-character share per citation that
-    touches gold) is reported. Injection is judged on
+    touches gold) is reported. Sentence boundaries (2026-12-17, Chad's M4
+    review MINOR-1/2): closing quotes or brackets after `.`/`!`/`?` stay in
+    the sentence, and a line break ends a sentence unless the next line
+    starts in lower case (wrapped prose), so a table row, heading or list
+    line is its own window. Injection is judged on
     shown text (MINOR-3 d): flags from the evidence store's fully shown
     spans, and grounded citations overlapping a flagged range
     (`cited_injected_range`), reported for every category. Still to do:

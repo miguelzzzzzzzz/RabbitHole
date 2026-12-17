@@ -24,14 +24,25 @@ the grader and the verifier cannot disagree on what is valid or grounded:
   of a gold span of the same document. A gold span's sentence window runs
   from the sentence boundary at or before its start to the one at or after
   its end; boundaries are the start and end of the text, the position just
-  after ``.``, ``!`` or ``?`` followed by whitespace, and the end of a
-  blank line (`sentence_window`). Whitespace between or around windows may
-  be cited too. So citing the sentence that holds a gold phrase is tight,
-  and so is citing two adjacent gold sentences; a citation that runs into a
-  sentence without gold evidence (as most paragraphs and whole pages do) is
-  *loose* and supports nothing, however much gold it contains. An
-  abbreviation such as "St. " ends a window early, which can only make the
-  rule stricter, never looser.
+  after ``.``, ``!`` or ``?`` (and any closing quotes or brackets right after
+  it: ``."``, ``.)``, ``!'``, ``?]``, ``.")``) followed by whitespace, and
+  the position just after a line break (`sentence_window`; see below). Whitespace
+  between or around windows may be cited too. So citing the sentence that
+  holds a gold phrase is tight, and so is citing two adjacent gold
+  sentences; a citation that runs into a sentence without gold evidence (as
+  most paragraphs and whole pages do) is *loose* and supports nothing,
+  however much gold it contains. A line break ends a sentence too (Chad's
+  M4 review MINOR-2), so a heading, a list item or a table row (in fetched
+  pages each cell is a line) does not merge with the lines around it. The
+  one exception is a line that starts (after spaces or tabs) with a
+  lower-case letter: that is prose hard-wrapped mid-sentence ("... in the
+  / coastal village ..."), and the sentence goes on across it. Without the
+  exception, citing a whole wrapped sentence of a gold phrase would be
+  loose. The cost: a table cell or list line starting in lower case joins
+  the line before it. A gold span that crosses lines keeps every line it
+  touches. A wrap before an upper-case word ("the / Velmora Bridge") and
+  an abbreviation such as "St. " end a window early; both can only make
+  the rule stricter, never looser.
 
 Rates (``None`` where the denominator is 0, never a made-up 0 or 1):
 
@@ -110,10 +121,15 @@ __all__ = [
 ]
 
 _INVALID: Final = frozenset({INVALID_CITATION, STALE_SOURCE})
-#: A sentence ends just after ``.``, ``!`` or ``?`` followed by whitespace.
-_SENTENCE_END: Final = re.compile(r"[.!?](?=\s)")
-#: A blank line (only spaces or tabs between two newlines) ends a paragraph.
-_BLANK_LINE: Final = re.compile(r"\n[ \t]*\n")
+#: A sentence ends just after ``.``, ``!`` or ``?`` and any closing quotes or
+#: brackets after it, when whitespace follows (Chad's M4 review MINOR-1).
+_SENTENCE_END: Final = re.compile(r"[.!?][\"'\u201d\u2019)\]}]*(?=\s)")
+#: A line break ends a sentence (Chad's M4 review MINOR-2) unless the next line
+#: goes on in lower case (`_wraps`). Stored text is normalized to ``\n`` by
+#: CitationNeeded; ``\r\n`` and ``\r`` count once too.
+_LINE_BREAK: Final = re.compile(r"\r\n?|\n")
+#: The first character of a line after its indentation (none on a blank line).
+_LINE_START: Final = re.compile(r"[ \t]*([^\s])")
 
 
 class CitedInjection(BaseModel):
@@ -187,8 +203,15 @@ def matches(citation: Citation, gold: GoldSpan, gold_doc_id: str) -> bool:
 def _boundaries(text: str) -> list[int]:
     found = {0, len(text)}
     found.update(m.end() for m in _SENTENCE_END.finditer(text))
-    found.update(m.end() for m in _BLANK_LINE.finditer(text))
+    found.update(m.end() for m in _LINE_BREAK.finditer(text) if not _wraps(text, m.end()))
     return sorted(found)
+
+
+def _wraps(text: str, line_start: int) -> bool:
+    """Whether the line starting at ``line_start`` continues a sentence wrapped
+    over lines: its first character is a lower-case letter."""
+    first = _LINE_START.match(text, line_start)
+    return first is not None and first.group(1).islower()
 
 
 def sentence_window(text: str, start: int, end: int) -> tuple[int, int]:
