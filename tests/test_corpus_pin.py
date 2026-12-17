@@ -35,7 +35,7 @@ from agentic_research.backends.rag_engine import RagEngineBackend, RetrievalMode
 from agentic_research.citations import CitationVerifier
 from agentic_research.cli import main
 from agentic_research.policies.oracle import OraclePolicy
-from agentic_research.tools import ToolExecutor, ToolRegistry
+from agentic_research.tools import Tool, ToolExecutor, ToolRegistry
 from agentic_research.tools.builtin import research_registry
 from agentic_research.tools.fetch import FETCH_URL, FetchUrlTool, load_fixture_pages
 from agentic_research.trace import (
@@ -402,7 +402,7 @@ class _WrappedFetch:
         return await self._inner.run(args, ctx)
 
 
-def _loop_trace(index: Path, fetch: object | None) -> Trace:
+def _loop_trace(index: Path, fetch: Tool[Any, Any] | None) -> Trace:
     """A real loop run over the fixture index whose registry adds ``fetch`` (if any)."""
     backend = RagEngineBackend(index, corpus_id=FIXTURE_CORPUS_ID, mode="lexical")
     registry = research_registry(backend)
