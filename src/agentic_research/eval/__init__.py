@@ -44,8 +44,15 @@ from agentic_research.eval.tasks import (
     load_suite,
     require_valid_suite,
 )
+from agentic_research.eval.tools import (
+    SCHEMA_INVALID_REASONS,
+    ToolGrade,
+    grade_tools,
+    registry_tools,
+)
 
 __all__ = [
+    "SCHEMA_INVALID_REASONS",
     "SPLITS",
     "SUITE_FILE",
     "AbstainGold",
@@ -65,6 +72,7 @@ __all__ = [
     "TaskSuiteError",
     "TextGold",
     "TokenF1",
+    "ToolGrade",
     "accepted_answer",
     "check_suite",
     "exact_match",
@@ -72,10 +80,12 @@ __all__ = [
     "gold_share",
     "grade_answer",
     "grade_citations",
+    "grade_tools",
     "is_tight",
     "load_suite",
     "matches",
     "normalize_answer",
+    "registry_tools",
     "require_valid_suite",
     "sentence_window",
     "split_list_answer",

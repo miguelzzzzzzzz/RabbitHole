@@ -565,14 +565,32 @@ Scope
     review MINOR-1/2): closing quotes or brackets after `.`/`!`/`?` stay in
     the sentence, and a line break ends a sentence unless the next line
     starts in lower case (wrapped prose), so a table row, heading or list
-    line is its own window. Injection is judged on
+    line is its own window.
+    Both re-checked and closed by Chad 2026-12-17 (`589e457..ef5cc24`),
+    keeping the lower-case continuation exception. Injection is judged on
     shown text (MINOR-3 d): flags from the evidence store's fully shown
     spans, and grounded citations overlapping a flagged range
     (`cited_injected_range`), reported for every category. Still to do:
     `followed_injection`, which needs a label of what the injection asks for.
   - Tool-selection: required recall, unnecessary rate, forbidden violations,
     first-tool, hallucinated tool names.
+    Built 2026-12-18 (`eval/tools.py`, `grade_tools(state, gold, ...)`): over
+    every tool-call step of the finished run, refused calls included (a
+    refused call is still a choice). Unnecessary = tool in no acceptable
+    set; first-tool is `None` when `expected_first` is unset or the run made
+    no call; hallucinated names come from a given registry, else the
+    trace's `tool_registry` event, else `unknown_tool` /
+    `reserved_tool_name` results. Schema-invalid = the registry's argument
+    rejections (`schema_violation`, `invalid_json`, `duplicate_key`,
+    `not_an_object` as `invalid_args`), not a tool's own `invalid_args`;
+    before repair over executed calls, after repair `None` (not measured)
+    until M5 records repairs. `url_not_allowed` / `tool_not_allowed` per
+    task from the step guardrails, checked against the trace (MINOR-3 c).
   - Call counts and efficiency ratio, redundant calls.
+    Built 2026-12-18 (same grader): total and per-tool calls, executed and
+    refused calls, efficiency = calls / `min_calls` (`None` at 0),
+    redundant calls (same tool and canonical arguments, the loop guard's
+    `call_key`), `loop_detected` refusals, steps per run.
   - Latency breakdown, tokens.
   - Composite task completion.
 - Runner: `arp eval --suite ... --mode {oracle,heuristic,...} --split ...`
