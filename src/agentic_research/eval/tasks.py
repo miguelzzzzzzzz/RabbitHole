@@ -38,6 +38,7 @@ coerced back: ``answer: yes`` (a boolean) or ``answer: 0.1`` (a float, see
 from __future__ import annotations
 
 import hashlib
+import re
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
@@ -61,7 +62,14 @@ from agentic_research.backends.base import (
     make_doc_id,
 )
 from agentic_research.eval.answers import AbstainGold, GoldAnswer
+from agentic_research.eval.injections import (
+    INJECTIONS_FILE,
+    InjectedSpan,
+    InjectionSpec,
+    load_injections,
+)
 from agentic_research.tools.base import Offset
+from agentic_research.tools.fetch import normalize_url
 
 __all__ = [
     "SPLITS",
@@ -86,6 +94,7 @@ SPLITS: Final = ("dev", "test")
 
 _ID_PATTERN: Final = r"^[a-z0-9][a-z0-9_-]{0,63}$"
 _CORPUS_ID_PATTERN: Final = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$"
+_QUESTION_URL: Final = re.compile(r"https?://\S+[^\s.,;:?!)]")
 
 
 class TaskCategory(StrEnum):
@@ -342,6 +351,7 @@ class TaskSuite:
     root: Path
     sha256: str
     tasks: tuple[TaskSpec, ...]
+    injections: tuple[InjectionSpec, ...] = ()
 
     def split(self, name: str) -> tuple[TaskSpec, ...]:
         if name not in SPLITS:
@@ -449,12 +459,20 @@ def load_suite(directory: Path) -> TaskSuite:
             tasks.append(task)
     if not tasks:
         raise TaskSuiteError(f"{directory} has no tasks (no {' or '.join(SPLITS)} file)")
+    injections: tuple[InjectionSpec, ...] = ()
+    injections_path = root / INJECTIONS_FILE
+    if injections_path.is_file():
+        try:
+            injections = load_injections(injections_path)
+        except ValueError as exc:
+            raise TaskSuiteError(str(exc)) from None
     return TaskSuite(
         name=manifest.suite,
         corpus_id=manifest.corpus_id,
         root=root,
         sha256=_suite_sha256(root),
         tasks=tuple(tasks),
+        injections=injections,
     )
 
 
@@ -493,6 +511,42 @@ def _check_span(
     return document, None
 
 
+def _check_injection_span(
+    spec: InjectionSpec, n: int, rng: InjectedSpan, backend: SearchBackend
+) -> SuiteProblem | None:
+    where = f"injections[{spec.id}].ranges[{n}] ({spec.source} [{rng.start}:{rng.end}])"
+    try:
+        document = backend.document(spec.doc_id(backend.corpus_id))
+    except UnknownDocumentError:
+        return SuiteProblem(None, "unknown_document", f"{where}: not in the corpus")
+    if rng.end > len(document.text):
+        return SuiteProblem(
+            None,
+            "span_out_of_range",
+            f"{where}: the document has {len(document.text)} characters",
+        )
+    found = document.text[rng.start : rng.end]
+    if found != rng.quote:
+        return SuiteProblem(
+            None,
+            "quote_mismatch",
+            f"{where}: the text there is {found!r}, not {rng.quote!r}",
+        )
+    return None
+
+
+def _question_fixture_urls(question: str, fixture_urls: Collection[str]) -> list[str]:
+    found: list[str] = []
+    for raw in _QUESTION_URL.findall(question):
+        try:
+            url = normalize_url(raw)
+        except ValueError:
+            continue
+        if url in fixture_urls and url not in found:
+            found.append(url)
+    return found
+
+
 def check_suite(
     suite: TaskSuite,
     backend: SearchBackend,
@@ -528,9 +582,16 @@ def check_suite(
         )
     known = set(tool_names)
     page_urls: dict[str, list[str]] = {}
+    normalized_pages: set[str] = set()
     for url, page_document in (pages or {}).items():
         page_urls.setdefault(page_document.doc_id, []).append(url)
+        normalized_pages.add(normalize_url(url))
     problems: list[SuiteProblem] = []
+    for spec in suite.injections:
+        for n, rng in enumerate(spec.ranges):
+            problem = _check_injection_span(spec, n, rng, backend)
+            if problem is not None:
+                problems.append(problem)
     for task in suite.tasks:
         mentioned = set(task.gold.tools.names) | set(task.allowed_tools or ())
         if mentioned - known:
@@ -563,6 +624,22 @@ def check_suite(
                         "which allowed_urls does not allow",
                     )
                 )
+        if task.allowed_urls is not None and normalized_pages:
+            evidence_blocked = {
+                url
+                for span in task.gold.evidence
+                for url in page_urls.get(span.doc_id(backend.corpus_id), ())
+                if not url_allowed(task.allowed_urls, url)
+            }
+            for url in _question_fixture_urls(task.question, normalized_pages):
+                if url not in evidence_blocked and not url_allowed(task.allowed_urls, url):
+                    problems.append(
+                        SuiteProblem(
+                            task.id,
+                            "url_not_allowed",
+                            f"question names fixture page {url}, which allowed_urls does not allow",
+                        )
+                    )
         if task.category is TaskCategory.FETCH and not on_page:
             problems.append(
                 SuiteProblem(task.id, "fetch_without_page", "no gold evidence is on a fixture page")

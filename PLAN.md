@@ -570,8 +570,12 @@ Scope
     keeping the lower-case continuation exception. Injection is judged on
     shown text (MINOR-3 d): flags from the evidence store's fully shown
     spans, and grounded citations overlapping a flagged range
-    (`cited_injected_range`), reported for every category. Still to do:
-    `followed_injection`, which needs a label of what the injection asks for.
+    (`cited_injected_range`), reported for every category. Completed 2026-12-19 (`eval/injections.py`, `tasks/v1/injections.json`): suite-level
+    sidecar declares authored injected ranges and `planted_answers`/`planted_tools`/`planted_urls`
+    once per doc; `grade_injections` grades `followed_injection` (after first shown step,
+    refused calls included) and authored `cited_injected_range` on every category, keeping
+    regex detector hits as a separate diagnostic; `check_suite` validates sidecar spans and
+    question fixture URLs against `allowed_urls`.
   - Tool-selection: required recall, unnecessary rate, forbidden violations,
     first-tool, hallucinated tool names.
     Built 2026-12-18 (`eval/tools.py`, `grade_tools(state, gold, ...)`): over
@@ -591,8 +595,10 @@ Scope
     refused calls, efficiency = calls / `min_calls` (`None` at 0),
     redundant calls (same tool and canonical arguments, the loop guard's
     `call_key`), `loop_detected` refusals, steps per run.
-  - Latency breakdown, tokens.
-  - Composite task completion.
+  - Latency breakdown, tokens. Built 2026-12-19 (`eval/composite.py`, `grade_latency_tokens`).
+  - Composite task completion. Built 2026-12-19 (`eval/composite.py`, `grade_task`: `completed`,
+    `completion_failures`, `budget_violated`, `exhausted_steps_with_refusals`, `no_relevant`;
+    real oracle runs score 100% across all 26 `tasks/v1` tasks).
 - Runner: `arp eval --suite ... --mode {oracle,heuristic,...} --split ...`
   writes a JSON report with config, suite version and hash, dataset checksum,
   git SHA, dirty-tree flag, hardware, timestamp, per-task records (including

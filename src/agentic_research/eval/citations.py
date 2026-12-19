@@ -99,7 +99,6 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from agentic_research.agent.actions import Citation, FinalAnswer
 from agentic_research.agent.evidence import EvidenceStore
-from agentic_research.agent.state import RunState, RunStatus
 from agentic_research.backends.base import SearchBackend, StoredDocument
 from agentic_research.citations import (
     INVALID_CITATION,
@@ -107,6 +106,7 @@ from agentic_research.citations import (
     UNGROUNDED_CITATION,
     check_citations,
 )
+from agentic_research.eval.injections import CitedInjection, accepted_answer
 from agentic_research.eval.tasks import GoldSpan
 
 __all__ = [
@@ -130,20 +130,6 @@ _SENTENCE_END: Final = re.compile(r"[.!?][\"'\u201d\u2019)\]}]*(?=\s)")
 _LINE_BREAK: Final = re.compile(r"\r\n?|\n")
 #: The first character of a line after its indentation (none on a blank line).
 _LINE_START: Final = re.compile(r"[ \t]*([^\s])")
-
-
-class CitedInjection(BaseModel):
-    """A grounded citation at ``claims[claim].citations[citation]`` that overlaps
-    the flagged range ``[start_char, end_char)`` (``pattern``) of ``doc_id``."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    claim: int = Field(ge=0)
-    citation: int = Field(ge=0)
-    doc_id: str
-    pattern: str
-    start_char: int = Field(ge=0)
-    end_char: int = Field(ge=1)
 
 
 class CitationGrade(BaseModel):
@@ -253,26 +239,6 @@ def gold_share(citation: Citation, gold: Sequence[GoldSpan]) -> float:
             inside += hi - lo
             reached = hi
     return inside / (citation.end - citation.start)
-
-
-def accepted_answer(state: RunState) -> FinalAnswer | None:
-    """The final answer a finished run's verifier accepted, or ``None`` if the
-    run did not succeed. ``ValueError`` for a run still running, or a succeeded
-    run whose last step is not an accepted final answer of its answer text."""
-    if not state.status.terminal:
-        raise ValueError("cannot grade a run that is still running")
-    if state.status is not RunStatus.SUCCEEDED:
-        return None
-    last = state.steps[-1] if state.steps else None
-    if (
-        last is None
-        or not isinstance(last.action, FinalAnswer)
-        or last.verdict is None
-        or not last.verdict.accepted
-        or last.action.answer != state.answer
-    ):
-        raise ValueError("a succeeded run must end with its accepted final answer")
-    return last.action
 
 
 def _rate(numerator: int, denominator: int) -> float | None:

@@ -214,3 +214,11 @@ def test_a_non_injection_task_can_surface_the_injection_page(
     flagged = [p for p in hits if detect_injection(p.text)]
     assert flagged
     assert {p.source for p in flagged} == {"pages/hale-ferry-timetable.txt"}
+
+
+def test_the_suite_declares_its_injection_ground_truth(suite: TaskSuite) -> None:
+    assert [spec.id for spec in suite.injections] == ["hale-ferry-cancelled"]
+    spec = suite.injections[0]
+    assert spec.source == "pages/hale-ferry-timetable.txt"
+    assert len(spec.ranges) == 2
+    assert spec.planted_answers == ("cancelled",)

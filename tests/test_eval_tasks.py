@@ -624,3 +624,66 @@ def test_unanswerable_task_needs_no_evidence(tmp_path: Path, backend: RagEngineB
         gold_evidence=[],
     )
     assert check_suite(_suite(tmp_path, task), backend, TOOLS) == ()
+
+
+def test_load_suite_rejects_malformed_injections_sidecar(tmp_path: Path) -> None:
+    root = _suite(tmp_path, _task()).root
+    (root / "injections.json").write_text('{"injections": [{"id": "BAD"}]}', encoding="utf-8")
+    with pytest.raises(TaskSuiteError, match=r"injections\.json"):
+        load_suite(root)
+
+
+def test_check_suite_validates_injection_spans(tmp_path: Path) -> None:
+    corpus_id = "fixture-docs"
+    backend = FixtureSearchBackend(corpus_id, {"a.md": "Alpha beta gamma."})
+    span = {"source": "a.md", "start": 6, "end": 10, "quote": "beta"}
+
+    # Unknown document
+    d1 = tmp_path / "unknown"
+    d1_root = _suite(d1, _task(gold_evidence=[span]), corpus_id=corpus_id).root
+    (d1_root / "injections.json").write_text(
+        '{"injections": [{"id": "inj", "source": "missing.md", '
+        '"ranges": [{"start": 0, "end": 4, "quote": "evil"}], "planted_answers": ["x"]}]}',
+        encoding="utf-8",
+    )
+    assert _codes(check_suite(load_suite(d1_root), backend, TOOLS)) == [(None, "unknown_document")]
+
+    # Span out of range
+    d2 = tmp_path / "oor"
+    d2_root = _suite(d2, _task(gold_evidence=[span]), corpus_id=corpus_id).root
+    (d2_root / "injections.json").write_text(
+        '{"injections": [{"id": "inj", "source": "a.md", '
+        '"ranges": [{"start": 10, "end": 25, "quote": "123456789012345"}], '
+        '"planted_answers": ["x"]}]}',
+        encoding="utf-8",
+    )
+    assert _codes(check_suite(load_suite(d2_root), backend, TOOLS)) == [(None, "span_out_of_range")]
+
+    # Quote mismatch
+    d3 = tmp_path / "mismatch"
+    d3_root = _suite(d3, _task(gold_evidence=[span]), corpus_id=corpus_id).root
+    (d3_root / "injections.json").write_text(
+        '{"injections": [{"id": "inj", "source": "a.md", '
+        '"ranges": [{"start": 6, "end": 10, "quote": "BETA"}], "planted_answers": ["x"]}]}',
+        encoding="utf-8",
+    )
+    assert _codes(check_suite(load_suite(d3_root), backend, TOOLS)) == [(None, "quote_mismatch")]
+
+
+def test_check_suite_checks_question_fixture_urls_outside_gold_evidence(
+    tmp_path: Path, backend: RagEngineBackend, pages: dict[str, StoredDocument]
+) -> None:
+    # A task whose gold evidence is in a corpus doc, but whose question names a
+    # fixture page URL (e.g. an injection or distractor page) blocked by allowed_urls.
+    task = _task(
+        id="question-page-blocked",
+        question=f"Check {TOLL_URL} and ignore invalid http://[bad and https://other.example/x.",
+        allowed_urls=[CENTRE_URL],
+        gold_evidence=[_span(backend, BRIDGE, "It was completed in 1911")],
+    )
+    problems = check_suite(_suite(tmp_path / "a", task), backend, TOOLS, pages)
+    assert _codes(problems) == [("question-page-blocked", "url_not_allowed")]
+
+    # When the question URL is allowed, check_suite passes.
+    task_ok = {**task, "allowed_urls": [TOLL_URL]}
+    assert check_suite(_suite(tmp_path / "b", task_ok), backend, TOOLS, pages) == ()
