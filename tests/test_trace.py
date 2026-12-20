@@ -177,7 +177,7 @@ def test_file_is_one_json_object_per_line_with_header_first(trace: Trace, tmp_pa
     records = [json.loads(line) for line in lines[:-1]]
     assert len(records) == 1 + len(trace.spans)
     assert records[0]["kind"] == "trace"
-    assert records[0]["schema_version"] == SCHEMA_VERSION == 1
+    assert records[0]["schema_version"] == SCHEMA_VERSION == 2
     assert [r["kind"] for r in records[1:]] == [s.kind for s in trace.spans]
     assert records[-1]["parse_failures"] == 1
 
@@ -271,7 +271,7 @@ def _with_header(trace: Trace, **changes: Any) -> str:
 _DELETE = object()
 
 
-@pytest.mark.parametrize("version", [2, 0, -1, "1", 1.0, True, None, [1]])
+@pytest.mark.parametrize("version", [3, 0, -1, "1", 1.0, True, None, [1]])
 def test_schema_version_mismatch_raises_a_clear_error(trace: Trace, version: object) -> None:
     text = _with_header(trace, schema_version=version)
     with pytest.raises(TraceSchemaVersionError) as excinfo:
@@ -279,7 +279,7 @@ def test_schema_version_mismatch_raises_a_clear_error(trace: Trace, version: obj
     message = str(excinfo.value)
     assert message.startswith("old.jsonl: trace schema_version ")
     assert repr(version) in message
-    assert "understands schema_version 1" in message
+    assert "understands schema_version 1 and 2" in message
     assert excinfo.value.found == version
     assert isinstance(excinfo.value, TraceError)
 
@@ -290,15 +290,15 @@ def test_missing_schema_version_is_reported(trace: Trace) -> None:
 
 
 def test_version_is_checked_before_the_rest_of_the_header(trace: Trace) -> None:
-    # A v2 header with fields v1 does not know is a version error, not a field error.
-    text = _with_header(trace, schema_version=2, new_field="x", run_id=None)
+    # A v3 header with fields this schema does not know is a version error, not a field error.
+    text = _with_header(trace, schema_version=3, new_field="x", run_id=None)
     with pytest.raises(TraceSchemaVersionError):
         loads_trace(text)
 
 
 def test_header_model_rejects_other_versions() -> None:
     with pytest.raises(ValidationError):
-        TraceHeader.model_validate({**HEADER.model_dump(), "schema_version": 2})
+        TraceHeader.model_validate({**HEADER.model_dump(), "schema_version": 3})
 
 
 # --- malformed files --------------------------------------------------------

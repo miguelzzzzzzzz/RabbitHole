@@ -219,7 +219,7 @@ def test_trace_show_prints_the_span_tree(
     capsys.readouterr()
     assert main(["trace", "show", str(out)]) == 0
     lines = capsys.readouterr().out.splitlines()
-    assert lines[0].startswith("trace show  schema v1  started ")
+    assert lines[0].startswith("trace show  schema v2  started ")
     assert lines[1].startswith("run answered  provider=scripted model=scripted tool_format=native")
     assert lines[2:7] == [
         "  question: What is 6*7?",
@@ -247,9 +247,9 @@ def test_trace_show_errors(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -
     assert main(["trace", "show", str(tmp_path / "nope.jsonl")]) == 2
     assert "cannot read trace" in capsys.readouterr().err
     bad = tmp_path / "bad.jsonl"
-    bad.write_text('{"kind": "trace", "schema_version": 2}\n', encoding="utf-8")
+    bad.write_text('{"kind": "trace", "schema_version": 3}\n', encoding="utf-8")
     assert main(["trace", "show", str(bad)]) == 2
-    assert "schema_version 2 is not supported" in capsys.readouterr().err
+    assert "schema_version 3 is not supported" in capsys.readouterr().err
 
 
 def test_trace_without_subcommand_prints_help(capsys: pytest.CaptureFixture[str]) -> None:

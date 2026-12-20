@@ -1,4 +1,4 @@
-"""Trace schema v1: the records in one run's JSONL trace (ADR-0008).
+"""Trace schema (v1 and v2): the records in one run's JSONL trace (ADR-0008).
 
 A trace file is one JSON object per line. The first line is a
 `TraceHeader` carrying ``schema_version``; every following line is a span:
@@ -46,11 +46,17 @@ from pydantic import (
 )
 
 from agentic_research.backends.index_pin import INDEX_FINGERPRINT_SCHEME, index_fingerprint
+from agentic_research.backends.rag_engine import MAX_ENGINE_URL_CHARS, EngineUnknownReason
 from agentic_research.tools.base import ErrorClass, ToolError
 from agentic_research.tools.registry import TOOL_NAME_PATTERN
 
-#: The trace schema version this code writes and reads.
-SCHEMA_VERSION: Final = 1
+#: The trace schema version this code writes.
+SCHEMA_VERSION: Final = 2
+
+#: Trace schema versions this reader accepts. Version 2 (2026-12-20) adds
+#: ``corpus.engine_url`` and ``corpus.engine_unknown_reason``; version 1 traces
+#: (without them) still read.
+READABLE_SCHEMA_VERSIONS: Final = (1, 2)
 
 #: Upper bound on free-text messages and details stored in a span.
 MAX_MESSAGE_CHARS = 2000
@@ -83,7 +89,7 @@ class TraceHeader(_Record):
     """First line of every trace file."""
 
     kind: Literal["trace"] = "trace"
-    schema_version: Literal[1] = SCHEMA_VERSION
+    schema_version: Literal[1, 2] = SCHEMA_VERSION
     run_id: SpanId
     started_at: AwareDatetime
     generator: str = Field(min_length=1, max_length=200)
@@ -253,11 +259,17 @@ class CorpusConfig(_Record):
     index_file_sha256: dict[str, Annotated[str, Field(pattern=_SHA256)]] | None = None
     engine_version: str | None = Field(default=None, min_length=1, max_length=100)
     engine_commit: str | None = Field(default=None, pattern=_GIT_COMMIT)
+    engine_url: str | None = Field(default=None, min_length=1, max_length=MAX_ENGINE_URL_CHARS)
+    engine_unknown_reason: EngineUnknownReason | None = None
 
     @model_validator(mode="after")
     def _check_fingerprint(self) -> Self:
         if self.engine_commit is not None and self.engine_version is None:
             raise ValueError("engine_commit needs an engine_version")
+        if self.engine_url is not None and self.engine_commit is None:
+            raise ValueError("engine_url needs an engine_commit")
+        if self.engine_unknown_reason is not None and self.engine_commit is not None:
+            raise ValueError("engine_unknown_reason needs a None engine_commit")
         if (self.index_fingerprint is None) != (self.index_format_version is None):
             raise ValueError("index_fingerprint and index_format_version go together")
         scheme = self.index_fingerprint_scheme

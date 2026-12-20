@@ -60,7 +60,7 @@ The agent is a hand-rolled loop (ADR-0001), not a framework. Planned shape
 | --- | --- | --- |
 | Tool contracts and `ToolRegistry` | typed pydantic args/outputs, OpenAI `tools` schema export, argument/output validation into classified errors (`transient`, `timeout`, `permanent`, `invalid_args`, `bad_output`), retry policy | built (M1) |
 | `calculator` | AST-whitelist arithmetic, bounded, no `eval` | built (M1) |
-| Trace schema v1 | one JSONL file per run: header + run/step/provider_call/tool_call spans, `parse_failures` | built (M1) |
+| Trace schema v1/v2 | one JSONL file per run: header + run/step/provider_call/tool_call spans, `parse_failures` | built (M1) |
 | Local runtime | Qwen3-1.7B (GGUF Q4_K_M) on CPU behind llama.cpp `llama-server`, pinned by sha256 in [docs/local-models.md](docs/local-models.md) | installed (M1) |
 | `arp doctor` | memory preflight (reported buffers + headroom vs `MemAvailable`), observed serve-flag check (`/proc` cmdline + `/props`), `/v1/models` | built (M1) |
 | `OpenAICompatibleProvider` | async httpx chat completions with optional `tools`, usage, native `tool_calls` parsing (local server) | built (M1) |
@@ -162,7 +162,9 @@ builds of the same corpus with the same settings share it) with its recipe
 number (`index_fingerprint_scheme`, 2) and the seven per-file digests,
 the CitationNeeded code that searched it (`engine_version`, i.e.
 `rag_engine.__version__`, and `engine_commit`, the git commit the installed
-package was built from, read from its `direct_url.json`), the retry seed, the step timeout and every budget limit, and `arp trace
+package was built from, its `engine_url`, and, when the commit is unknown,
+why (`engine_unknown_reason`); traces are written as schema version 2, and
+version 1 still reads), the retry seed, the step timeout and every budget limit, and `arp trace
 show` prints it as the run's `config:` line. Traces written before
 2026-11-24 have no such event (`config: not recorded`). An accepted answer
 is an `answer_accepted` event on its step (with claim and citation counts).

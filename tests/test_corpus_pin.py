@@ -99,6 +99,7 @@ def _backend_corpus(index: Path, mode: RetrievalMode = "lexical") -> CorpusConfi
         index_file_sha256=backend.index_file_sha256,
         engine_version=backend.engine_version,
         engine_commit=backend.engine_commit,
+        engine_url=backend.engine_url,
     )
 
 

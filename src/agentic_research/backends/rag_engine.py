@@ -49,13 +49,15 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping
+from dataclasses import dataclass
 from importlib import metadata
 from pathlib import Path
-from typing import Any, Final, Literal
+from typing import Any, Final, Literal, get_args
 
 import rag_engine
 from rag_engine.cli import SEARCH_JSON_SCHEMA_VERSION
-from rag_engine.retrieval import HybridRetriever, Retriever, load_index
+from rag_engine.retrieval import HybridRetriever, LexicalRetriever, Retriever, load_index
+from rag_engine.retrieval.bm25 import tokenize as bm25_tokenize
 from rag_engine.retrieval.index_store import load_documents
 
 from agentic_research.backends.base import (
@@ -80,6 +82,7 @@ __all__ = [
     "RagEngineBackend",
     "RetrievalMode",
     "index_fingerprint",
+    "installed_engine",
     "installed_engine_commit",
 ]
 
@@ -95,6 +98,23 @@ _MANIFEST: Final = INDEX_FILES[0]
 ENGINE_DISTRIBUTION: Final = "production-rag-engine"
 
 _GIT_COMMIT: Final = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+
+#: Longest ``url`` recorded from ``direct_url.json`` (longer ones count as unknown).
+MAX_ENGINE_URL_CHARS: Final = 500
+
+EngineUnknownReason = Literal[
+    "no_distribution",
+    "shadowed_install",
+    "no_direct_url",
+    "dir_info",
+    "archive_info",
+    "not_git",
+    "malformed_record",
+    "invalid_commit",
+    "no_url",
+]
+#: Every reason `installed_engine` gives for an unknown commit.
+ENGINE_UNKNOWN_REASONS: Final[tuple[EngineUnknownReason, ...]] = get_args(EngineUnknownReason)
 
 
 class RagEngineBackend:
@@ -130,11 +150,15 @@ class RagEngineBackend:
             )
             for doc in documents
         }
+        _check_default_tokenizer(lexical, path)
         self._retriever: Retriever = (
             lexical if mode == "lexical" else HybridRetriever([dense, lexical])
         )
         self._engine_version: str = rag_engine.__version__
-        self._engine_commit = installed_engine_commit()
+        install = installed_engine()
+        self._engine_commit = install.commit
+        self._engine_url = install.url
+        self._engine_unknown_reason = install.unknown_reason
 
     @property
     def corpus_id(self) -> str:
@@ -178,6 +202,16 @@ class RagEngineBackend:
         """`installed_engine_commit` when the backend was built (``None``: unknown)."""
         return self._engine_commit
 
+    @property
+    def engine_url(self) -> str | None:
+        """The ``url`` of the git install the commit came from (``None``: unknown commit)."""
+        return self._engine_url
+
+    @property
+    def engine_unknown_reason(self) -> EngineUnknownReason | None:
+        """Why `engine_commit` is unknown (``None`` when it is known)."""
+        return self._engine_unknown_reason
+
     def search(self, query: str, k: int, filters: Mapping[str, str] | None = None) -> list[Passage]:
         validate_search_args(query, k)
         hits = self._retriever.retrieve(query, k, dict(filters) if filters else None)
@@ -197,40 +231,106 @@ class RagEngineBackend:
             raise UnknownDocumentError(doc_id) from None
 
 
+@dataclass(frozen=True)
+class EngineInstall:
+    """Where the imported ``rag_engine`` was installed from (PEP 610 ``direct_url.json``).
+
+    ``commit`` and ``url`` are set together for a git install whose commit is
+    known; otherwise both are ``None`` and ``unknown_reason`` is one of
+    `ENGINE_UNKNOWN_REASONS`, naming why.
+    """
+
+    commit: str | None
+    url: str | None
+    unknown_reason: EngineUnknownReason | None
+
+
+def installed_engine(
+    distribution: str = ENGINE_DISTRIBUTION, module_file: str | None = None
+) -> EngineInstall:
+    """The git commit and URL the imported ``rag_engine`` was installed from.
+
+    Read from the distribution's PEP 610 ``direct_url.json``, which pip and uv
+    write for a ``git+https://...@v1.0.0`` requirement (``url`` and
+    ``vcs_info.commit_id``, the commit the tag resolved to). The commit is
+    unknown (``commit`` and ``url`` ``None``, ``unknown_reason`` set) when:
+
+    - ``no_distribution``: no such distribution is installed;
+    - ``shadowed_install``: the distribution's ``rag_engine/__init__.py`` is
+      not the module Python imported (``module_file``, default
+      ``rag_engine.__file__``), e.g. a checkout on ``PYTHONPATH`` shadowing it;
+    - ``no_direct_url``: no ``direct_url.json`` (installed from an index or a
+      wheel);
+    - ``dir_info``: a local directory or editable install (the checkout may
+      be on any commit or dirty);
+    - ``archive_info``: installed from an archive;
+    - ``not_git``: another VCS;
+    - ``malformed_record``: unreadable JSON, not an object, or no usable
+      ``vcs_info``;
+    - ``invalid_commit``: a ``commit_id`` that is not 40 or 64 lowercase hex;
+    - ``no_url``: a known commit but no non-empty ``url``.
+    """
+
+    def unknown(reason: EngineUnknownReason) -> EngineInstall:
+        return EngineInstall(commit=None, url=None, unknown_reason=reason)
+
+    try:
+        dist = metadata.distribution(distribution)
+    except metadata.PackageNotFoundError:
+        return unknown("no_distribution")
+    imported = Path(module_file if module_file is not None else rag_engine.__file__)
+    if Path(str(dist.locate_file("rag_engine/__init__.py"))).resolve() != imported.resolve():
+        return unknown("shadowed_install")
+    raw = dist.read_text("direct_url.json")
+    if raw is None:
+        return unknown("no_direct_url")
+    try:
+        record = json.loads(raw)
+    except ValueError:
+        return unknown("malformed_record")
+    if not isinstance(record, dict):
+        return unknown("malformed_record")
+    if "dir_info" in record:
+        return unknown("dir_info")
+    if "archive_info" in record:
+        return unknown("archive_info")
+    vcs = record.get("vcs_info")
+    if not isinstance(vcs, dict):
+        return unknown("malformed_record")
+    if vcs.get("vcs") != "git":
+        return unknown("not_git")
+    commit = vcs.get("commit_id")
+    if not isinstance(commit, str) or not _GIT_COMMIT.fullmatch(commit):
+        return unknown("invalid_commit")
+    url = record.get("url")
+    if not isinstance(url, str) or not url.strip() or len(url) > MAX_ENGINE_URL_CHARS:
+        return unknown("no_url")
+    return EngineInstall(commit=commit, url=url, unknown_reason=None)
+
+
 def installed_engine_commit(
     distribution: str = ENGINE_DISTRIBUTION, module_file: str | None = None
 ) -> str | None:
     """The git commit the imported ``rag_engine`` was installed from, or ``None``.
 
-    Read from the distribution's PEP 610 ``direct_url.json``, which pip and uv
-    write for a ``git+https://...@v1.0.0`` requirement (``vcs_info.commit_id``,
-    the commit the tag resolved to). ``None`` when the commit is unknown: no
-    such distribution, no ``direct_url.json`` (installed from an index or a
-    wheel), a local directory or editable install (``dir_info``: the checkout
-    may be on any commit or dirty), a non-git VCS, a malformed record, or a
-    distribution whose ``rag_engine/__init__.py`` is not the module Python
-    imported (``module_file``, default ``rag_engine.__file__``), e.g. a
-    checkout on ``PYTHONPATH`` shadowing the installed copy.
+    `installed_engine`'s ``commit`` (``None`` when the commit is unknown, for
+    any of the reasons listed there).
     """
-    try:
-        dist = metadata.distribution(distribution)
-    except metadata.PackageNotFoundError:
-        return None
-    imported = Path(module_file if module_file is not None else rag_engine.__file__)
-    if Path(str(dist.locate_file("rag_engine/__init__.py"))).resolve() != imported.resolve():
-        return None
-    raw = dist.read_text("direct_url.json")
-    if raw is None:
-        return None
-    try:
-        record = json.loads(raw)
-    except ValueError:
-        return None
-    vcs = record.get("vcs_info") if isinstance(record, dict) else None
-    if not isinstance(vcs, dict) or vcs.get("vcs") != "git":
-        return None
-    commit = vcs.get("commit_id")
-    return commit if isinstance(commit, str) and _GIT_COMMIT.fullmatch(commit) else None
+    return installed_engine(distribution, module_file).commit
+
+
+def _check_default_tokenizer(lexical: LexicalRetriever, path: Path) -> None:
+    """Refuse an index whose BM25 retriever does not use CitationNeeded's default tokenizer.
+
+    The tokenizer is not stored in the index, so the index fingerprint cannot
+    tell a custom one apart; only the code can (Bogart's M4 rules, 2026-12-07).
+    """
+    if lexical.bm25._tokenize is not bm25_tokenize:
+        raise BackendError(
+            f"index {path}: the lexical retriever does not use CitationNeeded's default "
+            "BM25 tokenizer (rag_engine.retrieval.bm25.tokenize); a custom tokenizer is "
+            "not pinned by the index, so RabbitHole refuses the index"
+        )
 
 
 def _index_digests(path: Path) -> dict[str, str]:

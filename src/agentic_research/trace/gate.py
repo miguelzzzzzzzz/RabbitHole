@@ -220,6 +220,8 @@ class CorpusPin:
     pages_sha256: str | None
     engine_version: str
     engine_commit: str
+    #: The git URL the commit was installed from (schema 2); ``None`` in schema-1 traces.
+    engine_url: str | None = None
 
     @classmethod
     def of(cls, corpus: CorpusConfig | None, fetch: FetchConfig | None) -> CorpusPin:
@@ -244,11 +246,20 @@ class CorpusPin:
                 f"{INDEX_FINGERPRINT_SCHEME}: its fingerprint may not cover every index file",
             )
         if corpus.engine_version is None or corpus.engine_commit is None:
+            reason = corpus.engine_unknown_reason
+            if corpus.engine_version is None:
+                why = "written before 2026-12-10"
+            elif reason is not None:
+                why = f"CitationNeeded was not installed from a known git commit: {reason}"
+            else:
+                why = (
+                    "not installed from a known git commit, reason not recorded (written "
+                    "before 2026-12-20)"
+                )
             raise TraceGateError(
                 GateRefusal.UNPINNED_CORPUS,
-                f"corpus {corpus.corpus_id!r} records no CitationNeeded commit (written before "
-                "2026-12-10, or not installed from a known git commit): the index does not "
-                "pin the tokenizer or query embedder code that searched it",
+                f"corpus {corpus.corpus_id!r} records no CitationNeeded commit ({why}): the "
+                "index does not pin the tokenizer or query embedder code that searched it",
             )
         pages = None
         if fetch is not None:
@@ -273,6 +284,7 @@ class CorpusPin:
             pages_sha256=pages,
             engine_version=corpus.engine_version,
             engine_commit=corpus.engine_commit,
+            engine_url=corpus.engine_url,
         )
 
 
@@ -300,7 +312,20 @@ def corpus_pin(trace: Trace) -> CorpusPin:
             f"the run span has a {FETCH_CONFIG_EVENT} event but its {TOOL_REGISTRY_EVENT} "
             f"has no {FETCH_URL}: the trace contradicts itself",
         )
-    return CorpusPin.of(config.corpus, fetch)
+    corpus = config.corpus
+    if (
+        trace.header.schema_version >= 2
+        and corpus is not None
+        and corpus.engine_commit is not None
+        and corpus.engine_url is None
+    ):
+        raise TraceGateError(
+            GateRefusal.UNPINNED_CORPUS,
+            f"corpus {corpus.corpus_id!r} records a CitationNeeded commit but no engine_url "
+            f"(schema version {trace.header.schema_version} records the url it was installed "
+            "from)",
+        )
+    return CorpusPin.of(corpus, fetch)
 
 
 def _single_event(trace: Trace, name: str, model: type[_R]) -> _R | None:
@@ -387,6 +412,12 @@ def _differences(pin: CorpusPin, expected: CorpusPin, *, compare_retrieval: bool
             f"CitationNeeded commit {pin.engine_commit[:12]}, "
             f"expected {expected.engine_commit[:12]}"
         )
+    if (
+        pin.engine_url is not None
+        and expected.engine_url is not None
+        and pin.engine_url != expected.engine_url
+    ):
+        found.append(f"CitationNeeded url {pin.engine_url!r}, expected {expected.engine_url!r}")
     if pin.index_fingerprint_scheme != expected.index_fingerprint_scheme:
         found.append(
             f"index_fingerprint_scheme {pin.index_fingerprint_scheme}, "

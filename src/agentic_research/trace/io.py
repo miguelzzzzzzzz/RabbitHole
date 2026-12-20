@@ -22,7 +22,7 @@ from typing import IO, Self
 from pydantic import TypeAdapter, ValidationError
 
 from agentic_research.trace.schema import (
-    SCHEMA_VERSION,
+    READABLE_SCHEMA_VERSIONS,
     RunSpan,
     Span,
     Trace,
@@ -42,7 +42,8 @@ class TraceSchemaVersionError(TraceError):
     def __init__(self, source: str, found: object) -> None:
         super().__init__(
             f"{source}: trace schema_version {found!r} is not supported "
-            f"(this reader understands schema_version {SCHEMA_VERSION})"
+            f"(this reader understands schema_version "
+            f"{' and '.join(map(str, READABLE_SCHEMA_VERSIONS))})"
         )
         self.found = found
 
@@ -92,7 +93,7 @@ def _check_version(first_line: str, source: str) -> None:
         raise TraceError(f"{source}:1: trace header has no schema_version")
     version = raw["schema_version"]
     # bool is an int subclass; True must not pass as version 1.
-    if type(version) is not int or version != SCHEMA_VERSION:
+    if type(version) is not int or version not in READABLE_SCHEMA_VERSIONS:
         raise TraceSchemaVersionError(source, version)
 
 

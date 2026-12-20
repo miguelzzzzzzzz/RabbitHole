@@ -109,7 +109,7 @@ def failed_trace() -> Trace:
 def test_format_failed_trace() -> None:
     text = format_trace(failed_trace(), max_chars=40)
     assert text.splitlines() == [
-        "trace r1  schema v1  started 2026-11-14T01:00:00+00:00  generator gen\\u001b[31m",
+        "trace r1  schema v2  started 2026-11-14T01:00:00+00:00  generator gen\\u001b[31m",
         "run failed  provider=local  [0.000s-2.000s]",
         "  question: line one\\nline two",
         "  task_id: t-9",

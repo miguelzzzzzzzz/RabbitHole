@@ -428,6 +428,13 @@ Scope
     install, or when the imported `rag_engine` is not the installed one).
     The suite gate refuses `unpinned_corpus` without a commit (traces before
     2026-12-10 too) and `corpus_mismatch` for another version or commit.
+  - Follow-up built 2026-12-20: trace schema version 2 (reader accepts 1 and
+    2). `run_config.corpus` also records `engine_url` (the `url` of the git
+    install) and, when the commit is unknown, `engine_unknown_reason`. A
+    schema-2 trace with a commit but no url is `unpinned_corpus`; the
+    unknown-commit refusal names the reason; another url is
+    `corpus_mismatch`. `RagEngineBackend` refuses an index whose BM25
+    retriever does not use CitationNeeded's default tokenizer.
   - Built 2026-12-06 (Chad's M3 review MINOR-5): `search_corpus` checks
     every hit against `backend.document(doc_id)` (same `doc_id`, `source`
     and `content_hash`, and `passage.text` equals the stored text at its

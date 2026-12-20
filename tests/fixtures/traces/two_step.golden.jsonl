@@ -1,4 +1,4 @@
-{"generator": "<generator>", "kind": "trace", "run_id": "golden", "schema_version": 1, "started_at": "<started_at>"}
+{"generator": "<generator>", "kind": "trace", "run_id": "golden", "schema_version": 2, "started_at": "<started_at>"}
 {"attempt": 1, "end_s": 0.0, "error": null, "events": [], "finish_reason": "tool_calls", "input_tokens": 120, "kind": "provider_call", "model": "scripted", "output_tokens": 18, "parent_id": "step-0", "parse_failure": null, "provider": "scripted", "span_id": "step-0.provider-1", "start_s": 0.0, "tool_format": "native"}
 {"arguments": {"expression": "6*7"}, "attempt": 1, "end_s": 0.0, "error": null, "events": [], "kind": "tool_call", "output": {"value": 42}, "parent_id": "step-0", "span_id": "step-0.tool-1", "start_s": 0.0, "tool": "calculator"}
 {"end_s": 0.0, "events": [], "index": 0, "kind": "step", "parent_id": "run", "span_id": "step-0", "start_s": 0.0}

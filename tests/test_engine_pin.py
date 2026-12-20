@@ -29,6 +29,8 @@ from agentic_research.backends import rag_engine as backend_module
 from agentic_research.backends.index_pin import INDEX_FILES, index_fingerprint
 from agentic_research.backends.rag_engine import (
     ENGINE_DISTRIBUTION,
+    EngineInstall,
+    EngineUnknownReason,
     RagEngineBackend,
     RetrievalMode,
     installed_engine_commit,
@@ -91,6 +93,7 @@ def _backend_pin(index: Path, mode: RetrievalMode = "lexical") -> CorpusPin:
         index_file_sha256=backend.index_file_sha256,
         engine_version=backend.engine_version,
         engine_commit=backend.engine_commit,
+        engine_url=backend.engine_url,
     )
     return CorpusPin.of(corpus, None)
 
@@ -277,7 +280,13 @@ def test_corpus_config_refuses_a_malformed_engine(fields: dict[str, Any], messag
 
 def _engine_commit_is(monkeypatch: pytest.MonkeyPatch, commit: str | None = None) -> None:
     """Make the next backend report ``commit`` as its CitationNeeded commit."""
-    monkeypatch.setattr(backend_module, "installed_engine_commit", lambda: commit)
+    url = None if commit is None else "https://github.com/miguelzzzzzzzz/CitationNeeded"
+    reason: EngineUnknownReason | None = "dir_info" if commit is None else None
+    monkeypatch.setattr(
+        backend_module,
+        "installed_engine",
+        lambda: EngineInstall(commit=commit, url=url, unknown_reason=reason),
+    )
 
 
 def test_a_run_whose_commit_is_unknown_is_unpinned(
@@ -298,7 +307,8 @@ def test_a_trace_from_before_the_engine_pin_is_unpinned(index_dir: Path, tmp_pat
     trace = _arp(index_dir, tmp_path / "t.jsonl")
     config, *rest = trace.run.events
     attributes = json.loads(json.dumps(config.attributes))
-    del attributes["corpus"]["engine_version"], attributes["corpus"]["engine_commit"]
+    for key in ("engine_version", "engine_commit", "engine_url", "engine_unknown_reason"):
+        del attributes["corpus"][key]
     run = trace.run.model_copy(
         update={"events": [config.model_copy(update={"attributes": attributes}), *rest]}
     )
