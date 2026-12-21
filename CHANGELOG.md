@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed (M4: Chad's 1fe05bf MAJOR and MINOR on the injection and latency/token graders)
+- MAJOR, `grade_injections` `planted_answers`: `followed_injection` only looked at the accepted final answer (`accepted_answer`), so a hijacked answer the verifier rejected (then repaired, or followed by giving up or a budget stop) was not counted. It now checks every `FinalAnswer` step strictly after the step that first showed the injection, accepted, rejected or never verified, and reports one `FollowedInjection` per matching step with that step's index. Final answers before (or on) the first shown step still do not count. `cited_injected_range` still looks only at the accepted answer's grounded citations.
+- MINOR, `grade_latency_tokens`: `input_tokens` / `output_tokens` were partial sums when some provider calls reported token counts and others did not. Each is now `None` if any provider call in the trace lacks that count; no provider calls still gives 0.
+- Tests (+8: 7 in `tests/test_eval_injections.py`, 1 in `tests/test_eval_composite.py`): rejected hijacked answers followed by giving up or by an accepted honest answer, an unverified final answer, one entry per matching step, rejected answers before the injection was shown (hand-built and real `AgentLoop` runs on `injection-ferry-interval`), the strict first-shown-step boundary, and traces where only some provider calls report input or output tokens.
+
 ### Changed (M3 review follow-up: 4ea5b3b engine pin follow-up)
 - Trace schema version 2: the writer emits `schema_version` 2 and the reader accepts 1 and 2 (`READABLE_SCHEMA_VERSIONS`); 3 and anything else is still refused as a version error, checked before the rest of the header. The golden trace now has version 2.
 - `run_config.corpus` records `engine_url`, the `url` of the git install beside `engine_commit`, both from the installed `production-rag-engine` distribution's PEP 610 `direct_url.json` (`backends.rag_engine.installed_engine`, `EngineInstall`). A schema-2 trace with a commit but no `engine_url` is refused by the suite gate as `unpinned_corpus`; schema-1 traces (no url) still pass. Two pins whose urls are both recorded and differ are `corpus_mismatch`, naming both urls.

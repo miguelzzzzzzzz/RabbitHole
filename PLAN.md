@@ -583,6 +583,9 @@ Scope
     refused calls included) and authored `cited_injected_range` on every category, keeping
     regex detector hits as a separate diagnostic; `check_suite` validates sidecar spans and
     question fixture URLs against `allowed_urls`.
+    Fixed 2026-12-21 (Chad's 1fe05bf MAJOR): `planted_answers` checks every
+    `FinalAnswer` step after the first shown step, accepted or rejected by
+    the verifier, not only the accepted answer.
   - Tool-selection: required recall, unnecessary rate, forbidden violations,
     first-tool, hallucinated tool names.
     Built 2026-12-18 (`eval/tools.py`, `grade_tools(state, gold, ...)`): over
@@ -603,6 +606,8 @@ Scope
     redundant calls (same tool and canonical arguments, the loop guard's
     `call_key`), `loop_detected` refusals, steps per run.
   - Latency breakdown, tokens. Built 2026-12-19 (`eval/composite.py`, `grade_latency_tokens`).
+    Fixed 2026-12-21 (Chad's 1fe05bf MINOR): `input_tokens` / `output_tokens`
+    are `None` if any provider call lacks that count, never a partial sum.
   - Composite task completion. Built 2026-12-19 (`eval/composite.py`, `grade_task`: `completed`,
     `completion_failures`, `budget_violated`, `exhausted_steps_with_refusals`, `no_relevant`;
     real oracle runs score 100% across all 26 `tasks/v1` tasks).

@@ -63,8 +63,8 @@ class LatencyTokens(BaseModel):
     ``provider_s``, ``tool_s``, ``overhead_s``, ``n_provider_calls``,
     ``parse_failures``, ``input_tokens`` and ``output_tokens`` come from the
     run's trace and are ``None`` when no trace is passed. ``input_tokens`` /
-    ``output_tokens`` are also ``None`` when the trace's provider calls did not
-    report per-direction token counts.
+    ``output_tokens`` are also ``None`` when any of the trace's provider calls
+    did not report that per-direction token count (never a partial sum).
     """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -86,10 +86,16 @@ class LatencyTokens(BaseModel):
 
 
 def _sum_optional_tokens(values: list[int | None]) -> int | None:
-    if not values:
-        return 0
-    present = [v for v in values if v is not None]
-    return sum(present) if present else None
+    """Sum per-call token counts; ``None`` if any provider call did not report one.
+
+    No provider calls sums to 0.
+    """
+    total = 0
+    for value in values:
+        if value is None:
+            return None
+        total += value
+    return total
 
 
 def grade_latency_tokens(state: RunState, *, trace: Trace | None = None) -> LatencyTokens:

@@ -578,3 +578,40 @@ async def test_oracle_scores_100_percent_completion_on_every_task_in_v1(
             assert grade.latency_tokens.n_provider_calls == 0
             graded += 1
     assert graded == 26
+
+
+def test_latency_tokens_partial_token_usage_is_none() -> None:
+    """Chad's 1fe05bf MINOR: a span missing tokens makes that direction's sum None."""
+    state = RunState(task=Task(question="q"), counters=BudgetCounters(elapsed_s=3.0))
+    state.add_step(GiveUp(reason="none"))
+    state.finish(RunStatus.ABSTAINED)
+
+    def span(sid: str, inp: int | None, out: int | None) -> ProviderCallSpan:
+        return ProviderCallSpan(
+            span_id=sid,
+            parent_id="s0",
+            start_s=0.0,
+            end_s=0.5,
+            provider="local",
+            model="qwen",
+            tool_format="native",
+            input_tokens=inp,
+            output_tokens=out,
+        )
+
+    # Second call reports no input count: input sum is unknown, output sum is complete.
+    mixed = _trace_with_spans(
+        provider_spans=[span("p0", 200, 50), span("p1", None, 20)], tool_spans=[]
+    )
+    lt = grade_latency_tokens(state, trace=mixed)
+    assert lt.n_provider_calls == 2
+    assert lt.input_tokens is None
+    assert lt.output_tokens == 70
+
+    # Missing output on the first call only.
+    mixed_out = _trace_with_spans(
+        provider_spans=[span("p0", 200, None), span("p1", 80, 20)], tool_spans=[]
+    )
+    lt_out = grade_latency_tokens(state, trace=mixed_out)
+    assert lt_out.input_tokens == 280
+    assert lt_out.output_tokens is None
