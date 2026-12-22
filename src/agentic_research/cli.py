@@ -5,8 +5,9 @@ Implemented: ``arp tools schema``, ``arp doctor``, ``arp probe tool-calls``,
 ``--index DIR --corpus-id ID``, with ``fetch_url`` over fixture pages from
 ``--pages DIR`` and/or live fetch from ``ARP_ALLOW_LIVE_FETCH``),
 ``arp pages build`` (fixture pages as corpus documents, ADR-0007) and
-``arp trace show FILE``. Later milestones
-add ``eval`` and model-backed ``run`` providers.
+``arp trace show FILE`` and
+``arp eval`` (first slice: oracle mode).
+Later milestones add the other eval modes and model-backed ``run`` providers.
 """
 
 from __future__ import annotations
@@ -31,6 +32,13 @@ from agentic_research.agent.verifier import AcceptAll, Verifier
 from agentic_research.backends.base import BackendError
 from agentic_research.backends.rag_engine import RagEngineBackend
 from agentic_research.citations import CitationVerifier
+from agentic_research.eval.runner import (
+    EVAL_MODES,
+    EVAL_SPLITS,
+    EvalLaunchError,
+    report_json,
+    run_eval,
+)
 from agentic_research.policies import LLMPolicy
 from agentic_research.policies.oracle import OraclePolicy
 from agentic_research.preflight import run_doctor
@@ -374,6 +382,45 @@ def _run(args: argparse.Namespace) -> int:
     return 0 if state.status is RunStatus.SUCCEEDED else 1
 
 
+def _eval(args: argparse.Namespace) -> int:
+    """``arp eval``: run and grade a suite (first slice: oracle only).
+
+    Exit 0 when every task was scored and completed, 1 when a task was
+    flagged by a gate or not completed, 2 when the eval cannot start (no
+    report is written then).
+    """
+    if args.out is not None and args.out.exists():
+        return _fail(f"{args.out} already exists; pick another --out")
+    try:
+        report = run_eval(
+            args.suite,
+            mode=args.mode,
+            split=args.split,
+            index=args.index,
+            retrieval=args.retrieval or "lexical",
+            pages_dir=args.pages,
+        )
+    except EvalLaunchError as exc:
+        return _fail(str(exc))
+    text = report_json(report)
+    if args.out is None:
+        sys.stdout.write(text)
+    else:
+        try:
+            args.out.parent.mkdir(parents=True, exist_ok=True)
+            args.out.write_text(text, encoding="utf-8")
+        except OSError as exc:
+            return _fail(f"cannot write report {args.out}: {exc.strerror or exc}")
+    print(
+        f"arp eval {report.suite} ({report.mode}, {report.split}): {report.n_tasks} task(s), "
+        f"{report.n_scored} scored, {report.n_flagged} flagged, {report.n_completed} completed",
+        file=sys.stderr,
+    )
+    for row in report.flagged:
+        print(f"  flagged {row.task_id}: {row.gate_refusal}: {row.message}", file=sys.stderr)
+    return 0 if report.all_completed else 1
+
+
 def _trace_show(args: argparse.Namespace) -> int:
     try:
         trace = read_trace(args.file)
@@ -538,6 +585,41 @@ def build_parser() -> argparse.ArgumentParser:
     )
     build.set_defaults(handler=_pages_build)
     pages.set_defaults(help_parser=pages)
+
+    evaluate = commands.add_parser(
+        "eval",
+        help="run and grade a task suite (first slice: oracle mode)",
+        description=(
+            "Run every task of a suite split through the agent loop and grade each run. "
+            "Only --mode oracle is implemented: its trajectory is derived from each "
+            "task's gold labels, so it checks the harness and graders. Fixture-only: "
+            f"refuses to start when {LIVE_FETCH_ENV} is on. Every trace must pass the "
+            "verifier gate and match the corpus pin of the index and pages loaded here; "
+            "a refused trace is a flagged row and is never graded. Writes a JSON report "
+            "of per-task rows (aggregates, provenance and CIs come later). "
+            "Exit status: 0 every task scored and completed, 1 a task flagged or not "
+            "completed, 2 cannot start."
+        ),
+    )
+    evaluate.add_argument("--suite", type=Path, required=True, metavar="DIR", help="suite folder")
+    evaluate.add_argument("--mode", required=True, choices=list(EVAL_MODES))
+    evaluate.add_argument("--split", choices=list(EVAL_SPLITS), default="all")
+    evaluate.add_argument(
+        "--index", type=Path, required=True, metavar="DIR", help="CitationNeeded format-2 index"
+    )
+    evaluate.add_argument(
+        "--retrieval", choices=["lexical", "hybrid"], help="search_corpus mode (default lexical)"
+    )
+    evaluate.add_argument(
+        "--pages",
+        type=Path,
+        metavar="DIR",
+        help="fixture pages for fetch_url (default: the suite folder if it has pages.json)",
+    )
+    evaluate.add_argument(
+        "--out", type=Path, metavar="FILE", help="write the JSON report here (default: stdout)"
+    )
+    evaluate.set_defaults(handler=_eval)
 
     trace = commands.add_parser("trace", help="inspect run traces")
     trace_commands = trace.add_subparsers(dest="trace_command", metavar="COMMAND")

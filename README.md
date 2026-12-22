@@ -192,7 +192,8 @@ scripts/local_runtime.sh serve     # http://127.0.0.1:8080/v1, model Qwen3-1.7B-
 arp doctor                         # refuse a live run if memory/flags/server fail
 ```
 
-Planned commands (not built yet): `arp eval`.
+`arp eval --suite tasks/v1 --mode oracle --index DIR [--split dev|test|all]`
+runs the first slice of the eval runner (oracle only; see Evaluation).
 
 Configuration comes from environment variables, all listed with comments
 in [`.env.example`](.env.example) (secrets empty). `arp doctor` and
@@ -219,8 +220,22 @@ corpus path and offset, gold tools, `min_calls`, budgets and allowlists;
 The hand-authored suite `tasks/v1/` (26 fictional tasks over the
 `tasks/v1/corpus/` corpus and fixture pages, 12 dev and 14 test, every
 category but `fault` in both splits; see [tasks/v1/README.md](tasks/v1/README.md))
-is checked by `tests/test_suite_v1.py`. No eval has been run: the runner,
-the citation and tool graders and the baselines are still to come.
+is checked by `tests/test_suite_v1.py`. The citation, tool-selection,
+injection and composite graders are written. The runner's first slice,
+`arp eval --suite DIR --mode oracle --split dev|test|all --index DIR`, runs
+every task of the split through a real `AgentLoop` with an oracle trajectory
+derived from the task's gold labels (`tasks/v1` stores no trajectory files),
+so it checks the harness and graders rather than measuring a policy. It
+refuses to start (exit 2, no report) when `ARP_ALLOW_LIVE_FETCH` is on, when
+the index cannot be loaded (including an index whose BM25 retriever does not
+use CitationNeeded's default tokenizer), or when the suite does not fit the
+index and pages. Each trace must pass `require_citations_verified` and
+`require_suite_member` against the `CorpusPin` of the index and pages the
+runner loaded itself; a refused trace becomes a flagged row with its
+`GateRefusal` code and is never graded. The JSON report holds per-task grades
+and counts of scored, flagged and completed tasks; aggregates, provenance,
+bootstrap CIs and the per-category breakdown are not in this slice, and no
+report is committed yet. The heuristic baseline is still to come.
 
 | Run | Model | Status |
 | --- | --- | --- |

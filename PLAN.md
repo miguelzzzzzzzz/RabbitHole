@@ -622,6 +622,15 @@ Scope
   relevant gold evidence are excluded from completion/citation aggregates and
   counted as `n_no_relevant`. Suites too small for claims are labelled
   `smoke-only`.
+  First slice 2026-12-22 (`eval/runner.py`): `arp eval --suite DIR --mode
+  oracle --split {dev,test,all} --index DIR`. Oracle trajectories are derived
+  from each task's gold labels (`tasks/v1` stores none). Launch refusals:
+  `ARP_ALLOW_LIVE_FETCH` on, an index the backend refuses (custom tokenizer
+  included), a suite that does not fit. Each trace passes
+  `require_citations_verified` and `require_suite_member` against the
+  runner's own `CorpusPin`; refused traces are flagged rows by `GateRefusal`
+  code and never graded. Per-task grades and counts only; aggregates,
+  provenance, bootstrap CIs and per-category breakdown still to come.
 - `HeuristicPolicy` (rule-based router plus extractive answer) as the no-LLM
   baseline.
 - Report-to-Markdown table generator for the README (skips `smoke-only` and
