@@ -1,4 +1,4 @@
-"""The ``arp eval`` runner, first slice (M4): oracle runs over a task suite, gated and graded.
+"""The ``arp eval`` runner (M4): oracle runs over a task suite, gated, graded and aggregated.
 
 ``arp eval --suite DIR --mode oracle --split {dev,test,all} --index DIR``
 loads the suite, the index and the suite's fixture pages, checks the suite
@@ -30,9 +30,17 @@ Per-trace gates, before grading: `require_citations_verified`, then
 never one read back from the traces. A refused trace is a flagged row with
 its `GateRefusal` code and no grade.
 
-This slice writes per-task rows and counts of scored, flagged and completed
-tasks. Aggregates, provenance (git SHA, dirty tree, hardware), bootstrap CIs
-and the per-category breakdown are not part of it yet.
+The report (``report_kind: arp-eval``) holds the per-task rows and, from the
+second slice on, aggregates with seeded bootstrap CIs over the scored rows,
+the same aggregates per category, wall-clock latency (``load_ms`` separate
+from per-task p50/p95, after one untimed warm-up), provenance (``git_sha``,
+``dirty_tree``, timestamp, hardware) and the ``smoke_only`` /
+``headline_eligible`` labels (see `agentic_research.eval.report`).
+
+Timing: ``load_ms`` is measured from the start of the run until the suite,
+index and pages are loaded and checked. Then the first task of the split is
+run once untimed (warm-up) and discarded, and every task is run and timed
+with a wall clock. The warm-up result is never graded.
 """
 
 from __future__ import annotations
@@ -40,6 +48,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import time
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal
@@ -54,6 +63,18 @@ from agentic_research.backends.rag_engine import RagEngineBackend
 from agentic_research.citations import CitationVerifier
 from agentic_research.eval.answers import AbstainGold, ListGold, NumberGold, TextGold
 from agentic_research.eval.composite import TaskGrade, grade_task
+from agentic_research.eval.report import (
+    Aggregates,
+    GroupRow,
+    LatencyReport,
+    Provenance,
+    aggregate,
+    aggregate_by_category,
+    headline_eligibility,
+    is_smoke_only,
+    latency_report,
+    provenance,
+)
 from agentic_research.eval.tasks import SPLITS, TaskSpec, TaskSuite, load_suite, require_valid_suite
 from agentic_research.policies.oracle import OraclePolicy
 from agentic_research.tools.builtin import research_registry
@@ -127,11 +148,11 @@ class PinRecord(BaseModel):
 
 
 class EvalReport(BaseModel):
-    """Per-task rows of one ``arp eval`` run (first slice: no aggregates or provenance)."""
+    """The JSON report of one ``arp eval`` run."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    report_kind: Literal["arp-eval-first-slice"] = "arp-eval-first-slice"
+    report_kind: Literal["arp-eval"] = "arp-eval"
     suite: str
     suite_sha256: str
     mode: EvalMode
@@ -143,6 +164,13 @@ class EvalReport(BaseModel):
     n_completed: int
     tasks: tuple[ScoredRow, ...]
     flagged: tuple[FlaggedRow, ...]
+    aggregates: Aggregates
+    by_category: dict[str, Aggregates]
+    latency: LatencyReport
+    provenance: Provenance
+    smoke_only: bool
+    headline_eligible: bool
+    headline_ineligible_reasons: tuple[str, ...]
 
     @property
     def all_completed(self) -> bool:
@@ -307,6 +335,7 @@ def run_eval(
     environ: Mapping[str, str] | None = None,
 ) -> EvalReport:
     """Run ``arp eval``; `EvalLaunchError` if it cannot start."""
+    started = time.perf_counter()
     refuse_live_fetch(os.environ if environ is None else environ)
     if mode not in EVAL_MODES:
         raise EvalLaunchError(f"unknown mode {mode!r}")
@@ -336,11 +365,24 @@ def run_eval(
         raise EvalLaunchError(f"the loaded index and pages cannot be pinned: {exc}") from None
 
     tasks = select_tasks(suite, split)
+    load_ms = (time.perf_counter() - started) * 1000.0
+
+    def run_one(task: TaskSpec) -> TracedRun:
+        actions = oracle_actions(task, backend, documents)
+        return asyncio.run(_run_oracle(task, actions, registry, backend))
+
+    warmup_task_id: str | None = None
+    if tasks:
+        run_one(tasks[0])  # untimed warm-up, discarded
+        warmup_task_id = tasks[0].id
+
     scored: list[ScoredRow] = []
     flagged: list[FlaggedRow] = []
+    timed: list[tuple[str, float]] = []
     for task in tasks:
-        actions = oracle_actions(task, backend, documents)
-        traced = asyncio.run(_run_oracle(task, actions, registry, backend))
+        t0 = time.perf_counter()
+        traced = run_one(task)
+        timed.append((task.id, (time.perf_counter() - t0) * 1000.0))
         refusal = gate_trace(traced.trace, expected)
         if refusal is not None:
             flagged.append(
@@ -359,6 +401,12 @@ def run_eval(
         scored.append(
             ScoredRow(task_id=task.id, category=task.category.value, split=task.split, grade=grade)
         )
+    rows = [GroupRow(category=row.category, grade=row.grade) for row in scored]
+    prov = provenance(mode)
+    smoke_only = is_smoke_only(len(tasks))
+    eligible, reasons = headline_eligibility(
+        prov, smoke_only=smoke_only, n_flagged=len(flagged), mode=mode
+    )
     return EvalReport(
         suite=suite.name,
         suite_sha256=suite.sha256,
@@ -381,6 +429,13 @@ def run_eval(
         n_completed=sum(1 for row in scored if row.grade.completed),
         tasks=tuple(scored),
         flagged=tuple(flagged),
+        aggregates=aggregate(rows, n_flagged=len(flagged)),
+        by_category=aggregate_by_category(rows, [row.category for row in flagged]),
+        latency=latency_report(load_ms, warmup_task_id, timed),
+        provenance=prov,
+        smoke_only=smoke_only,
+        headline_eligible=eligible,
+        headline_ineligible_reasons=reasons,
     )
 
 

@@ -150,7 +150,9 @@ Short-horizon task list. Milestones and acceptance criteria live in `PLAN.md`.
 - [x] Chad's 1fe05bf MINOR (2026-12-21): `_sum_optional_tokens` dropped `None` entries and returned a partial sum. Fixed: `input_tokens` / `output_tokens` are `None` if any provider call lacks that count; test added
 - [ ] `arp eval` runner: verifier gate + `require_suite_member` with its own `CorpusPin`; refuses `ARP_ALLOW_LIVE_FETCH` at launch and custom-tokenizer indexes (MINOR-3); report with provenance, bootstrap CIs, per-category breakdown, `smoke-only`, `n_no_relevant`
   - [x] first slice (2026-12-22, `eval/runner.py`): `arp eval --suite --mode oracle --split --index`; oracle trajectories derived from gold labels; live-fetch launch refusal; custom-tokenizer index refusal surfaced (runner test); verifier gate and `require_suite_member` with the runner's own pin, refused traces as flagged rows; per-task grades. Executed run: 26/26 `tasks/v1` tasks scored, 0 flagged, 26 completed
-  - [ ] next: aggregates (`exhausted_steps_with_refusals` row, denominator / `n_no_calls` beside `first_tool_accuracy`, `n_no_relevant`), provenance (`git_sha`, `dirty_tree`, hardware, timestamp), bootstrap CIs, per-category breakdown, `smoke-only`; the acceptance "scores 100% on every grader (asserted in CI)" needs those aggregates and a CI step that builds the index
+  - [x] report layer (2026-12-23, `eval/report.py`): aggregates over scored rows with `n` (completion, answer EM/F1, the abstention pair, citation validity/groundedness/support precision/recall/tightness, tool selection with `first_tool_accuracy` denominator + `n_no_calls` + `n_first_unspecified`, `exhausted_steps_with_refusals` and `budget_violated` rows, injection flags on every category per OPT-3, `n_no_relevant` excluded from completion/citation aggregates), per-category breakdown, seeded percentile bootstrap 95% CIs (10,000 resamples, seed 0; `None` for n < 2 or constant values), `load_ms` separate from per-task p50/p95 after one untimed warm-up, provenance (`git_sha`, `dirty_tree`, UTC timestamp, hardware), `smoke_only` (3 tasks or fewer) and `headline_eligible` with reasons
+  - [x] Chad's 74d812f MINOR (2026-12-23): `arp eval --out` wrote with `write_text()` after a pre-run existence check (overwrite race). Fixed: `--out` uses the temp-file + hard-link write-only-if-absent approach of `publish_trace`; a file appearing during the run is kept and the command exits 2
+  - [ ] next: CI assertion that oracle scores 100% on every grader (needs a CI step that builds the index); then `HeuristicPolicy`, report-to-Markdown generator, committed oracle and heuristic reports
 - [ ] `HeuristicPolicy`; report-to-Markdown generator; committed oracle and heuristic reports from executed runs
 - [ ] HotpotQA download script (pinned revision + sha256), seeded sampler with committed ID lists, corpus builder (`corpus_id=rabbithole-hotpotqa`)
 - [x] OPT-3 decision (2026-12-14): the injection page stays in the default corpus (one corpus pin, pages citable); the runner reports injection flags for every category and a flag on a non-injection task is not a failure by itself (`tasks/v1/README.md`, ADR-0007 note)
@@ -161,9 +163,9 @@ Short-horizon task list. Milestones and acceptance criteria live in `PLAN.md`.
 
 ## Eval hygiene (from CitationNeeded M4 review; wire into M4/M6)
 - [ ] Equal depth / like-for-like: same search `k`, budgets, and scoring cut across compared modes; test where one doc owns several top chunks; per-task `n_retrieved < k`
-- [ ] Latency: untimed warm-up per configuration; exclude model/index load from p50/p95; report `load_ms` separately
-- [ ] Provenance: reports record `git_sha` + `dirty_tree`; refuse or mark dirty-tree results for claims
-- [ ] Degenerate labels: no-relevant-gold queries excluded and counted as `n_no_relevant` (not scored 0)
-- [ ] Tiny suites labelled `smoke-only` and kept out of README claim tables
-- [ ] Headline eligibility: only clean, non-smoke `live-local` (or model-free) reports feed claim tables; hosted reports `headline_eligible: false`
+- [x] Latency: untimed warm-up per configuration; exclude model/index load from p50/p95; report `load_ms` separately (2026-12-23, `arp eval` report `latency`)
+- [x] Provenance: reports record `git_sha` + `dirty_tree`; refuse or mark dirty-tree results for claims (2026-12-23, `arp eval` report `provenance`; dirty or unknown tree gives `headline_eligible: false`)
+- [x] Degenerate labels: no-relevant-gold queries excluded and counted as `n_no_relevant` (not scored 0) (2026-12-23, `arp eval` aggregates; HotpotQA queries still to come with the loader)
+- [x] Tiny suites labelled `smoke-only` and kept out of README claim tables (2026-12-23, `smoke_only` for 3 tasks or fewer; the Markdown generator that skips them is still to come)
+- [x] Headline eligibility: only clean, non-smoke `live-local` (or model-free) reports feed claim tables; hosted reports `headline_eligible: false` (2026-12-23, `headline_eligible` + `headline_ineligible_reasons`; also false when any trace is flagged)
 - [ ] Thresholds from the first `live-local` dev baseline, written to `evals/thresholds.v1.json` before any `test` run

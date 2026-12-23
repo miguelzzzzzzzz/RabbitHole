@@ -631,6 +631,20 @@ Scope
   runner's own `CorpusPin`; refused traces are flagged rows by `GateRefusal`
   code and never graded. Per-task grades and counts only; aggregates,
   provenance, bootstrap CIs and per-category breakdown still to come.
+  Report layer 2026-12-23 (`eval/report.py`): `report_kind: arp-eval` adds
+  aggregates over scored rows (completion, answer EM/F1 and correctness, the
+  abstention pair, citation validity/groundedness/support precision/recall/
+  tightness, tool selection including `first_tool_accuracy` with its
+  denominator, `n_no_calls` and `n_first_unspecified`,
+  `exhausted_steps_with_refusals`, injection flags on every category), each
+  mean/rate with its `n` and a seeded percentile bootstrap 95% CI (10,000
+  resamples, seed 0; `None` when n < 2 or all values are equal), the same
+  aggregates per category, `n_no_relevant`, `latency` (`load_ms`, one untimed
+  warm-up of the first task, per-task ms and p50/p95), `provenance`
+  (`git_sha`, `dirty_tree`, timestamp, hardware, `model_free`), `smoke_only`
+  (3 tasks or fewer) and `headline_eligible` with
+  `headline_ineligible_reasons`. `--out` writes only if absent (temp file +
+  hard link, as `publish_trace`).
 - `HeuristicPolicy` (rule-based router plus extractive answer) as the no-LLM
   baseline.
 - Report-to-Markdown table generator for the README (skips `smoke-only` and

@@ -193,7 +193,7 @@ arp doctor                         # refuse a live run if memory/flags/server fa
 ```
 
 `arp eval --suite tasks/v1 --mode oracle --index DIR [--split dev|test|all]`
-runs the first slice of the eval runner (oracle only; see Evaluation).
+runs the eval runner (oracle only; see Evaluation).
 
 Configuration comes from environment variables, all listed with comments
 in [`.env.example`](.env.example) (secrets empty). `arp doctor` and
@@ -221,7 +221,7 @@ The hand-authored suite `tasks/v1/` (26 fictional tasks over the
 `tasks/v1/corpus/` corpus and fixture pages, 12 dev and 14 test, every
 category but `fault` in both splits; see [tasks/v1/README.md](tasks/v1/README.md))
 is checked by `tests/test_suite_v1.py`. The citation, tool-selection,
-injection and composite graders are written. The runner's first slice,
+injection and composite graders are written. The runner,
 `arp eval --suite DIR --mode oracle --split dev|test|all --index DIR`, runs
 every task of the split through a real `AgentLoop` with an oracle trajectory
 derived from the task's gold labels (`tasks/v1` stores no trajectory files),
@@ -233,9 +233,18 @@ index and pages. Each trace must pass `require_citations_verified` and
 `require_suite_member` against the `CorpusPin` of the index and pages the
 runner loaded itself; a refused trace becomes a flagged row with its
 `GateRefusal` code and is never graded. The JSON report holds per-task grades
-and counts of scored, flagged and completed tasks; aggregates, provenance,
-bootstrap CIs and the per-category breakdown are not in this slice, and no
-report is committed yet. The heuristic baseline is still to come.
+and, over the scored tasks, aggregates with their `n` and seeded bootstrap
+95% CIs (completion, answer EM/F1, the abstention pair, citation validity,
+groundedness, support and tightness, tool selection, injection flags on
+every category), the same aggregates per category, `n_no_relevant`, latency
+(`load_ms` apart from per-task p50/p95, after one untimed warm-up of the
+first task), provenance (`git_sha`, `dirty_tree`, timestamp, hardware) and
+the `smoke_only` / `headline_eligible` labels. Tasks with no relevant gold
+evidence are counted as `n_no_relevant` and left out of the completion and
+citation aggregates; a bootstrap CI is `null` when fewer than two values
+exist or all values are equal. `--out FILE` never overwrites an existing
+file. The heuristic baseline, the Markdown report generator and committed
+reports are still to come.
 
 | Run | Model | Status |
 | --- | --- | --- |

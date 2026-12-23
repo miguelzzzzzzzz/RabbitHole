@@ -5,6 +5,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M4: `arp eval` report layer)
+- `agentic_research.eval.report`: aggregates over the scored rows of an `arp eval` run, each with its `n`: completion rate; answer EM/F1 (text and number golds) and answer correctness; `answered_when_unanswerable` (over unanswerable tasks) and `abstained_when_answerable` (over answerable tasks); citation validity, groundedness, support precision/recall and tightness (macro averages over tasks); tool selection (required recall, unnecessary rate, `first_tool_accuracy` with its denominator `n`, `n_no_calls` and `n_first_unspecified`, forbidden/hallucinated rates, schema-invalid rate before repair, efficiency ratio, call/refusal/guardrail counts); `exhausted_steps_with_refusals` and `budget_violated` as their own rows; injection flags on every category (shown authored injection, `followed_injection`, `cited_injected_range`, detector diagnostic; OPT-3). Rates carry the raw count `k`. Tasks with no relevant gold evidence are counted as `n_no_relevant` and excluded from the completion and citation aggregates. Flagged rows never enter an aggregate and are counted per category.
+- The same aggregates per category (`by_category`).
+- Seeded percentile bootstrap 95% CIs of each mean (10,000 resamples, seed 0, inclusive nearest-rank percentiles, as CitationNeeded's bootstrap); `null` for fewer than 2 values or when all values are equal.
+- `latency`: `load_ms` (suite, index and pages loading and checks), one untimed warm-up of the first task of the split (discarded, never graded), per-task wall-clock ms, and p50/p95 over the timed tasks only.
+- `provenance`: `git_sha` and `dirty_tree` of the checkout the package runs from (`null` when unknown, never treated as clean), UTC timestamp, hardware (CPU, cores, memory, OS, Python), `model_free`.
+- `smoke_only` (3 tasks or fewer) and `headline_eligible`, true only for a known clean tree, a non-smoke run, a model-free mode (or `live-local`) and no flagged traces, with `headline_ineligible_reasons`.
+- `report_kind` is now `arp-eval` (was `arp-eval-first-slice`). No report is committed yet.
+
+### Fixed (M4: Chad's MINOR on 74d812f)
+- `arp eval --out FILE` checked that the file did not exist before the run and then wrote it with `write_text()`, so a file created during the run could be overwritten. `--out` now writes through `write_new_file` (temp file in the same directory, fsynced, then hard-linked into place, as `publish_trace`): a file that appeared meanwhile is left alone, the report is kept in the temp file named in the error, and the command exits 2. The pre-run check also treats a dangling symlink as existing.
+
 ### Added (M4: `arp eval` runner, first slice)
 - `arp eval --suite DIR --mode oracle --split {dev,test,all} --index DIR [--retrieval lexical|hybrid] [--pages DIR] [--out FILE]` (`agentic_research.eval.runner`). Only `oracle` is accepted; other modes are not stubbed. The oracle trajectory of each task is derived from its gold labels (`oracle_actions`), because `tasks/v1` stores no trajectory files; every task runs through a real `AgentLoop` with the citation verifier and is graded with `grade_task`.
 - Launch refusals (exit 2, nothing run, no report): `ARP_ALLOW_LIVE_FETCH` on or not a clear yes/no (MINOR-3 a, checked first); an index the backend cannot load, including a custom-tokenizer index, which `RagEngineBackend` refuses at load; pages that cannot be read or bound; a suite that does not fit the index, tools or pages (`check_suite`); a loaded index and pages with no reliable `CorpusPin`.

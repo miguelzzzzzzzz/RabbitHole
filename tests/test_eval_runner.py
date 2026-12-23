@@ -87,7 +87,7 @@ def test_oracle_eval_scores_every_grader_100_percent_on_tasks_v1(
     out = tmp_path / "report.json"
     assert _eval(index_dir, out) == 0
     report = _report(out)
-    assert report["report_kind"] == "arp-eval-first-slice"
+    assert report["report_kind"] == "arp-eval"
     assert (report["n_tasks"], report["n_scored"], report["n_flagged"]) == (26, 26, 0)
     assert report["n_completed"] == 26
     assert report["suite_sha256"] == load_suite(SUITE_V1).sha256

@@ -6,7 +6,7 @@ Implemented: ``arp tools schema``, ``arp doctor``, ``arp probe tool-calls``,
 ``--pages DIR`` and/or live fetch from ``ARP_ALLOW_LIVE_FETCH``),
 ``arp pages build`` (fixture pages as corpus documents, ADR-0007) and
 ``arp trace show FILE`` and
-``arp eval`` (first slice: oracle mode).
+``arp eval`` (oracle mode).
 Later milestones add the other eval modes and model-backed ``run`` providers.
 """
 
@@ -32,6 +32,7 @@ from agentic_research.agent.verifier import AcceptAll, Verifier
 from agentic_research.backends.base import BackendError
 from agentic_research.backends.rag_engine import RagEngineBackend
 from agentic_research.citations import CitationVerifier
+from agentic_research.eval.report import NewFileError, write_new_file
 from agentic_research.eval.runner import (
     EVAL_MODES,
     EVAL_SPLITS,
@@ -389,7 +390,7 @@ def _eval(args: argparse.Namespace) -> int:
     flagged by a gate or not completed, 2 when the eval cannot start (no
     report is written then).
     """
-    if args.out is not None and args.out.exists():
+    if args.out is not None and os.path.lexists(args.out):
         return _fail(f"{args.out} already exists; pick another --out")
     try:
         report = run_eval(
@@ -408,7 +409,11 @@ def _eval(args: argparse.Namespace) -> int:
     else:
         try:
             args.out.parent.mkdir(parents=True, exist_ok=True)
-            args.out.write_text(text, encoding="utf-8")
+            write_new_file(text, args.out)
+        except NewFileError as exc:
+            # Checked before the run, so a file appeared at --out during it (or the
+            # directory has no hard links). That file is left alone; ours is kept.
+            return _fail(f"cannot write report: {exc}")
         except OSError as exc:
             return _fail(f"cannot write report {args.out}: {exc.strerror or exc}")
     print(
@@ -588,7 +593,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     evaluate = commands.add_parser(
         "eval",
-        help="run and grade a task suite (first slice: oracle mode)",
+        help="run and grade a task suite (oracle mode)",
         description=(
             "Run every task of a suite split through the agent loop and grade each run. "
             "Only --mode oracle is implemented: its trajectory is derived from each "
@@ -596,7 +601,9 @@ def build_parser() -> argparse.ArgumentParser:
             f"refuses to start when {LIVE_FETCH_ENV} is on. Every trace must pass the "
             "verifier gate and match the corpus pin of the index and pages loaded here; "
             "a refused trace is a flagged row and is never graded. Writes a JSON report "
-            "of per-task rows (aggregates, provenance and CIs come later). "
+            "of per-task rows, aggregates with bootstrap CIs (overall and per category), "
+            "latency (load_ms apart from per-task p50/p95), provenance, and smoke_only / "
+            "headline_eligible labels. --out never overwrites an existing file. "
             "Exit status: 0 every task scored and completed, 1 a task flagged or not "
             "completed, 2 cannot start."
         ),
@@ -617,7 +624,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="fixture pages for fetch_url (default: the suite folder if it has pages.json)",
     )
     evaluate.add_argument(
-        "--out", type=Path, metavar="FILE", help="write the JSON report here (default: stdout)"
+        "--out",
+        type=Path,
+        metavar="FILE",
+        help="write the JSON report here, never overwriting (default: stdout)",
     )
     evaluate.set_defaults(handler=_eval)
 
