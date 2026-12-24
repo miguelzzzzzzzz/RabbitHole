@@ -562,25 +562,35 @@ SHA = "a" * 40
 
 
 @pytest.mark.parametrize(
-    ("sha", "dirty", "smoke", "flagged", "mode", "eligible", "reasons"),
+    ("sha", "dirty", "smoke", "flagged", "mode", "split", "eligible", "reasons"),
     [
-        (SHA, False, False, 0, "oracle", True, ()),
-        (SHA, False, False, 0, "heuristic", True, ()),
-        (SHA, False, False, 0, "live-local", True, ()),
-        (SHA, True, False, 0, "oracle", False, ("dirty_tree",)),
-        (None, None, False, 0, "oracle", False, ("git_sha_unknown", "git_state_unknown")),
-        (None, True, False, 0, "oracle", False, ("git_sha_unknown", "dirty_tree")),
-        (SHA, False, True, 0, "oracle", False, ("smoke_only",)),
-        (SHA, False, False, 1, "oracle", False, ("flagged_traces",)),
-        (SHA, False, False, 0, "live-hosted", False, ("not_model_free_or_live_local",)),
+        (SHA, False, False, 0, "oracle", "all", True, ()),
+        (SHA, False, False, 0, "oracle", "test", True, ()),
+        (SHA, False, False, 0, "heuristic", "all", True, ()),
+        (SHA, False, False, 0, "live-local", "test", True, ()),
+        (SHA, False, False, 0, "oracle", "dev", False, ("dev_split",)),
+        (SHA, False, False, 0, "live-local", "dev", False, ("dev_split",)),
+        (SHA, True, False, 0, "oracle", "all", False, ("dirty_tree",)),
+        (None, None, False, 0, "oracle", "all", False, ("git_sha_unknown", "git_state_unknown")),
+        (None, True, False, 0, "oracle", "all", False, ("git_sha_unknown", "dirty_tree")),
+        (SHA, False, True, 0, "oracle", "all", False, ("smoke_only",)),
+        (SHA, False, False, 1, "oracle", "all", False, ("flagged_traces",)),
+        (SHA, False, False, 0, "live-hosted", "all", False, ("not_model_free_or_live_local",)),
         (
             SHA,
             True,
             True,
             2,
             "live-hosted",
+            "dev",
             False,
-            ("dirty_tree", "smoke_only", "not_model_free_or_live_local", "flagged_traces"),
+            (
+                "dirty_tree",
+                "smoke_only",
+                "dev_split",
+                "not_model_free_or_live_local",
+                "flagged_traces",
+            ),
         ),
     ],
 )
@@ -590,11 +600,12 @@ def test_headline_eligibility_rules(
     smoke: bool,
     flagged: int,
     mode: str,
+    split: str,
     eligible: bool,
     reasons: tuple[str, ...],
 ) -> None:
     assert headline_eligibility(
-        _prov(sha, dirty), smoke_only=smoke, n_flagged=flagged, mode=mode
+        _prov(sha, dirty), smoke_only=smoke, n_flagged=flagged, mode=mode, split=split
     ) == (eligible, reasons)
 
 
@@ -630,10 +641,36 @@ def test_runner_full_split_is_not_smoke_and_eligibility_follows_the_tree(
 ) -> None:
     assert oracle.smoke_only is False
     expected, reasons = headline_eligibility(
-        oracle.provenance, smoke_only=False, n_flagged=oracle.n_flagged, mode="oracle"
+        oracle.provenance,
+        smoke_only=False,
+        n_flagged=oracle.n_flagged,
+        mode="oracle",
+        split=oracle.split,
     )
     assert oracle.headline_eligible is expected
     assert oracle.headline_ineligible_reasons == reasons
+
+
+def test_runner_dev_split_is_not_headline_eligible(index_dir: Path) -> None:
+    dev = run_eval(SUITE_V1, mode="oracle", split="dev", index=index_dir)
+    assert dev.n_tasks == 12
+    assert dev.smoke_only is False
+    assert dev.headline_eligible is False
+    assert "dev_split" in dev.headline_ineligible_reasons
+
+    test = run_eval(SUITE_V1, mode="oracle", split="test", index=index_dir)
+    assert test.n_tasks == 14
+    assert test.smoke_only is False
+    assert "dev_split" not in test.headline_ineligible_reasons
+    expected, reasons = headline_eligibility(
+        test.provenance,
+        smoke_only=False,
+        n_flagged=test.n_flagged,
+        mode="oracle",
+        split="test",
+    )
+    assert test.headline_eligible is expected
+    assert test.headline_ineligible_reasons == reasons
 
 
 class _Refusal:

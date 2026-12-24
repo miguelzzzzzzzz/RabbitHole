@@ -462,12 +462,13 @@ def is_smoke_only(n_tasks: int) -> bool:
 
 
 def headline_eligibility(
-    prov: Provenance, *, smoke_only: bool, n_flagged: int, mode: str
+    prov: Provenance, *, smoke_only: bool, n_flagged: int, mode: str, split: str
 ) -> tuple[bool, tuple[str, ...]]:
     """Whether a report may feed README claim tables, with every reason it may not.
 
     Eligible only when the tree is known clean, the run is not smoke-only, the
-    mode is model-free (or, later, ``live-local``) and no trace was flagged.
+    split is not ``dev`` (``test`` and ``all`` remain eligible), the mode is
+    model-free (or, later, ``live-local``) and no trace was flagged.
     """
     reasons: list[str] = []
     if prov.git_sha is None:
@@ -478,6 +479,8 @@ def headline_eligibility(
         reasons.append("dirty_tree")
     if smoke_only:
         reasons.append("smoke_only")
+    if split == "dev":
+        reasons.append("dev_split")
     if mode not in MODEL_FREE_MODES and mode != "live-local":
         reasons.append("not_model_free_or_live_local")
     if n_flagged > 0:

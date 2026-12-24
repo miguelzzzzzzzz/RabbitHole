@@ -39,3 +39,10 @@ jobs:
         run: mypy
       - name: Pytest (no model calls; network blocked; branch coverage >= 96%)
         run: pytest -m "not slow" --cov --cov-report=term-missing
+      - name: Oracle eval on tasks/v1 (index build + 100% on every grader)
+        run: |
+          TMP_DIR=$(mktemp -d)
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          rag-engine index tasks/v1/corpus --out "$TMP_DIR/index" --embedder hashing --corpus-id rabbithole-tasks-v1
+          arp eval --suite tasks/v1 --mode oracle --split all --index "$TMP_DIR/index" --out "$TMP_DIR/oracle-v1.json"
+          python -m agentic_research.eval.oracle_check "$TMP_DIR/oracle-v1.json" --expected-tasks 26

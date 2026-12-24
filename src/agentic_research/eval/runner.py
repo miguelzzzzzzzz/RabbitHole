@@ -405,7 +405,7 @@ def run_eval(
     prov = provenance(mode)
     smoke_only = is_smoke_only(len(tasks))
     eligible, reasons = headline_eligibility(
-        prov, smoke_only=smoke_only, n_flagged=len(flagged), mode=mode
+        prov, smoke_only=smoke_only, n_flagged=len(flagged), mode=mode, split=split
     )
     return EvalReport(
         suite=suite.name,
