@@ -6,7 +6,7 @@ Implemented: ``arp tools schema``, ``arp doctor``, ``arp probe tool-calls``,
 ``--pages DIR`` and/or live fetch from ``ARP_ALLOW_LIVE_FETCH``),
 ``arp pages build`` (fixture pages as corpus documents, ADR-0007) and
 ``arp trace show FILE`` and
-``arp eval`` (oracle mode).
+``arp eval`` (oracle and heuristic modes).
 Later milestones add the other eval modes and model-backed ``run`` providers.
 """
 
@@ -593,11 +593,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     evaluate = commands.add_parser(
         "eval",
-        help="run and grade a task suite (oracle mode)",
+        help="run and grade a task suite (oracle or heuristic mode)",
         description=(
             "Run every task of a suite split through the agent loop and grade each run. "
-            "Only --mode oracle is implemented: its trajectory is derived from each "
-            "task's gold labels, so it checks the harness and graders. Fixture-only: "
+            "--mode oracle derives its trajectory from each task's gold labels, so it "
+            "checks the harness and graders. --mode heuristic runs HeuristicPolicy, a "
+            "rule-based router and extractive answerer that sees only the question, the "
+            "allowlists and the tool results. Both modes call no model. Fixture-only: "
             f"refuses to start when {LIVE_FETCH_ENV} is on. Every trace must pass the "
             "verifier gate and match the corpus pin of the index and pages loaded here; "
             "a refused trace is a flagged row and is never graded. Writes a JSON report "

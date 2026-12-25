@@ -277,7 +277,7 @@ def test_a_suite_that_does_not_fit_the_index_refuses_to_launch(
 
 def test_run_eval_refuses_unknown_modes_and_splits(index_dir: Path) -> None:
     with pytest.raises(EvalLaunchError, match="unknown mode"):
-        run_eval(SUITE_V1, mode="heuristic", split="all", index=index_dir)  # type: ignore[arg-type]
+        run_eval(SUITE_V1, mode="live-local", split="all", index=index_dir)  # type: ignore[arg-type]
     with pytest.raises(EvalLaunchError, match="unknown split"):
         run_eval(SUITE_V1, mode="oracle", split="train", index=index_dir)  # type: ignore[arg-type]
 

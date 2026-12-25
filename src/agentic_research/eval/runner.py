@@ -76,6 +76,7 @@ from agentic_research.eval.report import (
     provenance,
 )
 from agentic_research.eval.tasks import SPLITS, TaskSpec, TaskSuite, load_suite, require_valid_suite
+from agentic_research.policies.heuristic import HeuristicPolicy
 from agentic_research.policies.oracle import OraclePolicy
 from agentic_research.tools.builtin import research_registry
 from agentic_research.tools.executor import ToolExecutor
@@ -95,9 +96,9 @@ from agentic_research.trace.gate import (
 )
 from agentic_research.trace.schema import CorpusConfig, RetrievalMode, Trace
 
-EvalMode = Literal["oracle"]
+EvalMode = Literal["oracle", "heuristic"]
 EvalSplit = Literal["dev", "test", "all"]
-EVAL_MODES: tuple[EvalMode, ...] = ("oracle",)
+EVAL_MODES: tuple[EvalMode, ...] = ("oracle", "heuristic")
 EVAL_SPLITS: tuple[EvalSplit, ...] = (*SPLITS, "all")
 
 #: Steps allowed beyond the oracle trajectory's length (as in the grader tests).
@@ -303,23 +304,47 @@ def select_tasks(suite: TaskSuite, split: EvalSplit) -> tuple[TaskSpec, ...]:
     return suite.split(split)
 
 
+def step_budget(task: TaskSpec, actions: Sequence[Action]) -> Budgets:
+    """The task's budgets, with the equal-depth default step limit when it sets none.
+
+    A task's own budgets apply as written; only a missing step limit gets the
+    oracle trajectory's length plus slack, the same in every mode.
+    """
+    budgets = task.budgets or Budgets()
+    if budgets.max_steps is None:
+        budgets = budgets.model_copy(update={"max_steps": len(actions) + _ORACLE_STEP_SLACK})
+    return budgets
+
+
 async def _run_oracle(
     task: TaskSpec,
     actions: Sequence[Action],
     registry: ToolRegistry,
     backend: RagEngineBackend,
 ) -> TracedRun:
-    budgets = task.budgets or Budgets()
-    # Equal depth for later modes: a task's own budgets apply as written; only a
-    # missing step limit gets the oracle trajectory's length plus slack.
-    if budgets.max_steps is None:
-        budgets = budgets.model_copy(update={"max_steps": len(actions) + _ORACLE_STEP_SLACK})
+    budgets = step_budget(task, actions)
     loop = AgentLoop(
         OraclePolicy(actions),
         ToolExecutor(registry),
         budgets,
         verifier=CitationVerifier(backend),
         run_id=f"eval-oracle-{task.id}",
+    )
+    return await loop.run_traced(task.to_task(), corpus=corpus_config(backend))
+
+
+async def _run_heuristic(
+    task: TaskSpec,
+    budgets: Budgets,
+    registry: ToolRegistry,
+    backend: RagEngineBackend,
+) -> TracedRun:
+    loop = AgentLoop(
+        HeuristicPolicy(),
+        ToolExecutor(registry),
+        budgets,
+        verifier=CitationVerifier(backend),
+        run_id=f"eval-heuristic-{task.id}",
     )
     return await loop.run_traced(task.to_task(), corpus=corpus_config(backend))
 
@@ -368,7 +393,11 @@ def run_eval(
     load_ms = (time.perf_counter() - started) * 1000.0
 
     def run_one(task: TaskSpec) -> TracedRun:
+        # The oracle trajectory only sets the default step limit outside oracle mode;
+        # the heuristic policy itself receives the task's question and allowlists only.
         actions = oracle_actions(task, backend, documents)
+        if mode == "heuristic":
+            return asyncio.run(_run_heuristic(task, step_budget(task, actions), registry, backend))
         return asyncio.run(_run_oracle(task, actions, registry, backend))
 
     warmup_task_id: str | None = None
@@ -460,4 +489,5 @@ __all__ = [
     "report_json",
     "run_eval",
     "select_tasks",
+    "step_budget",
 ]

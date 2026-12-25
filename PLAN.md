@@ -647,6 +647,25 @@ Scope
   hard link, as `publish_trace`).
 - `HeuristicPolicy` (rule-based router plus extractive answer) as the no-LLM
   baseline.
+  Built 2026-12-25 (`policies/heuristic.py`, `arp eval --mode heuristic`):
+  deterministic and model-free. It fetches http(s) URLs written in the
+  question when the tool and URL are allowed, sends an explicit arithmetic
+  expression to `calculator`, otherwise searches content words of the
+  question (one follow-up search that adds names the evidence ties to the
+  question, and up to two `read_document` calls for passages a search
+  returned but did not show in full). Difference, sum, product, average,
+  percentage and ratio questions are computed from numbers in the shown
+  evidence. The answer is a span of text shown in full, cited at its exact
+  document offsets; a computed answer cites the sentences its inputs came
+  from, plus the sentence that links a related subject when one is shown.
+  No supporting sentence means an abstention. Disallowed tools and URLs are
+  never called, a repeated `call_key` is never retried, and a verifier
+  rejection ends the run as `answer_rejected`. The policy sees the question
+  and allowlists only. When a task sets no step limit, the runner uses the
+  same default as oracle mode (oracle trajectory length plus slack); that
+  trajectory sets the limit and is not given to the policy. Executed run on
+  `tasks/v1` (`--split all`, offline hashing index): 26 scored, 0 flagged,
+  26 completed. Reports are not committed yet.
 - Report-to-Markdown table generator for the README (skips `smoke-only` and
   dirty-tree rows for claim tables).
 

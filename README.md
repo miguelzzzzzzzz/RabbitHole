@@ -193,7 +193,8 @@ arp doctor                         # refuse a live run if memory/flags/server fa
 ```
 
 `arp eval --suite tasks/v1 --mode oracle --index DIR [--split dev|test|all]`
-runs the eval runner (oracle only; see Evaluation).
+runs the eval runner in oracle mode. `--mode heuristic` runs `HeuristicPolicy`,
+the no-LLM rule-based baseline (see Evaluation).
 
 Configuration comes from environment variables, all listed with comments
 in [`.env.example`](.env.example) (secrets empty). `arp doctor` and
