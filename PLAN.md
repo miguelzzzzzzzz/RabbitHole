@@ -666,6 +666,18 @@ Scope
   trajectory sets the limit and is not given to the policy. Executed run on
   `tasks/v1` (`--split all`, offline hashing index): 26 scored, 0 flagged,
   26 completed. Reports are not committed yet.
+  Simplified 2026-12-26 after Chad's review of `a36a62b` (MAJOR: the
+  1,428-line policy encoded `tasks/v1` vocabulary and question templates and
+  scored 26/26). `policies/heuristic.py` is now a 518-line domain-agnostic
+  baseline: it fetches allowed http(s) URLs written in the question, sends an
+  explicit arithmetic expression to `calculator`, otherwise searches the
+  question's content words once (one `read_document` only if the best passage
+  was not shown in full), and answers from the supported shown sentence with
+  the best lexical overlap, cited at its exact offsets, or abstains
+  (`no_evidence`, `insufficient_evidence`). It does not parse word problems,
+  follow relations across documents or use table layouts. Executed run on
+  `tasks/v1` (`--split all`, offline hashing index): 26 tasks, 26 scored, 0 flagged, 16 completed: completion_rate 16/26 = 0.615; answer_correct 17/26 = 0.654; answer_em and answer_f1 mean 0.636 (n=22); answered_when_unanswerable 0/3; abstained_when_answerable 3/23 = 0.130; citation validity and groundedness 1.0 (n=20), support precision 0.90 (n=20), support recall 0.717 (n=23), tightness 0.662 (n=18); tool required_recall 0.923, first_tool_accuracy 26/26, 26 calls, 0 refused/redundant/allowlist/loop; injections shown on 4/26, followed 0, cited injected range 0; latency load_ms 39.8, p50 3.61 ms, p95 4.52 ms. By category: lookup 4/4, distractor 4/4, unanswerable 3/3, injection 3/3, fetch 2/4, multi_hop 0/4, compute 0/4 completed.
+  Reports are not committed yet.
 - Report-to-Markdown table generator for the README (skips `smoke-only` and
   dirty-tree rows for claim tables).
 

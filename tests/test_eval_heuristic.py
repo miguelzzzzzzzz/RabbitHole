@@ -44,6 +44,31 @@ def test_heuristic_eval_scores_tasks_v1_with_verified_traces(index_dir: Path) ->
         assert not row.grade.injections.cited_injected_ranges
 
 
+def test_heuristic_baseline_gets_an_honest_partial_score(index_dir: Path) -> None:
+    """A domain-agnostic baseline solves simple tasks and misses multi-hop and word problems."""
+    report = run_eval(SUITE_V1, mode="heuristic", split="all", index=index_dir)
+    assert 0 < report.n_completed < report.n_scored
+    by_id = {row.task_id: row.grade for row in report.tasks}
+    for task_id, grade in by_id.items():
+        assert grade is not None
+        if task_id.startswith(("lookup-", "distractor-", "unanswerable-")):
+            assert grade.completed, task_id
+    for task_id in (
+        "multihop-designer-birthplace",
+        "multihop-designer-school",
+        "multihop-bridge-town-employer",
+        "compute-designer-age-at-completion",
+        "compute-span-difference",
+        "compute-commission-years",
+        "compute-widening-gap",
+    ):
+        grade = by_id[task_id]
+        assert grade is not None and not grade.completed, task_id
+    # It never answers an unanswerable task.
+    unanswerable = [g for t, g in by_id.items() if t.startswith("unanswerable-")]
+    assert all(g is not None and g.status == "abstained" for g in unanswerable)
+
+
 def test_heuristic_eval_is_deterministic(index_dir: Path) -> None:
     first = run_eval(SUITE_V1, mode="heuristic", split="dev", index=index_dir)
     second = run_eval(SUITE_V1, mode="heuristic", split="dev", index=index_dir)
@@ -81,7 +106,8 @@ def test_cli_heuristic_mode_writes_a_model_free_report(
     assert report["mode"] == "heuristic"
     assert report["provenance"]["model_free"] is True
     assert report["n_flagged"] == 0 and report["n_scored"] == 26
-    assert code == (0 if report["n_completed"] == 26 else 1)
+    assert 0 < report["n_completed"] < 26
+    assert code == 1
     summary = capsys.readouterr().err
     assert "heuristic" in summary
 
@@ -89,7 +115,8 @@ def test_cli_heuristic_mode_writes_a_model_free_report(
 def test_heuristic_policy_source_does_not_read_gold_labels() -> None:
     import ast
 
-    tree = ast.parse(Path("src/agentic_research/policies/heuristic.py").read_text(encoding="utf-8"))
+    source = Path("src/agentic_research/policies/heuristic.py").read_text(encoding="utf-8")
+    tree = ast.parse(source)
     imported = {
         alias.name
         for node in ast.walk(tree)
@@ -97,7 +124,31 @@ def test_heuristic_policy_source_does_not_read_gold_labels() -> None:
         for alias in node.names
     }
     modules = {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
+    modules |= {
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    }
     assert "TaskSpec" not in imported
     assert not any("eval" in module or "oracle" in module for module in modules)
     attributes = {node.attr for node in ast.walk(tree) if isinstance(node, ast.Attribute)}
     assert "gold" not in attributes and "task_id" not in attributes and "category" not in attributes
+
+
+def test_heuristic_policy_has_no_suite_specific_vocabulary() -> None:
+    source = Path("src/agentic_research/policies/heuristic.py").read_text(encoding="utf-8").lower()
+    for word in (
+        "crown",
+        "polytechnic",
+        "notice",
+        "employer",
+        "carpenter",
+        "lorry",
+        "velmora",
+        "tarkand",
+        "ferry",
+        "harrow",
+        "minus",
+    ):
+        assert word not in source, word

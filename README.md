@@ -244,8 +244,13 @@ the `smoke_only` / `headline_eligible` labels. Tasks with no relevant gold
 evidence are counted as `n_no_relevant` and left out of the completion and
 citation aggregates; a bootstrap CI is `null` when fewer than two values
 exist or all values are equal. `--out FILE` never overwrites an existing
-file. The heuristic baseline, the Markdown report generator and committed
-reports are still to come.
+file. `arp eval --mode heuristic` runs `HeuristicPolicy`, a small
+domain-agnostic rule-based baseline (simplified on 2026-12-26 after review:
+it fetches allowed URLs written in the question, evaluates an explicit
+arithmetic expression with `calculator`, otherwise searches the question's
+content words once, and answers from the shown sentence with the best lexical
+overlap, with an exact citation, or abstains). The Markdown report generator
+and committed reports are still to come.
 
 | Run | Model | Status |
 | --- | --- | --- |
