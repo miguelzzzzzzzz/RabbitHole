@@ -680,6 +680,15 @@ Scope
   Reports are not committed yet.
 - Report-to-Markdown table generator for the README (skips `smoke-only` and
   dirty-tree rows for claim tables).
+  Built 2026-12-27 (`eval/markdown.py`, `python -m agentic_research.eval.markdown`):
+  recomputes eligibility, excludes every ineligible report (including
+  `dev_split`), verifies summaries against per-task rows, and refuses
+  comparisons across different suites, splits, corpus pins, task sets or
+  commits. Updates or checks a marked README section. Committed
+  `evals/results/v1-oracle-20261227.json` and
+  `evals/results/v1-heuristic-20261227.json` from clean runs at `8ebdea8`
+  (`--split all`, offline hashing index, lexical retrieval): oracle 26/26
+  completed, heuristic 16/26 completed; both 26 scored and 0 flagged.
 
 Deliverables
 - `tasks/v1/`, `src/agentic_research/eval/`, `scripts/download_hotpotqa.py`,

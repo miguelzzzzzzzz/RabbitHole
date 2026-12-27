@@ -226,7 +226,9 @@ injection and composite graders are written. The runner,
 `arp eval --suite DIR --mode oracle --split dev|test|all --index DIR`, runs
 every task of the split through a real `AgentLoop` with an oracle trajectory
 derived from the task's gold labels (`tasks/v1` stores no trajectory files),
-so it checks the harness and graders rather than measuring a policy. It
+so it checks the harness and graders rather than measuring a policy. When a
+task requires the calculator, the oracle sends the fixed expression 1+1; it
+does not compute the gold answer. The runner
 refuses to start (exit 2, no report) when `ARP_ALLOW_LIVE_FETCH` is on, when
 the index cannot be loaded (including an index whose BM25 retriever does not
 use CitationNeeded's default tokenizer), or when the suite does not fit the
@@ -249,16 +251,113 @@ domain-agnostic rule-based baseline (simplified on 2026-12-26 after review:
 it fetches allowed URLs written in the question, evaluates an explicit
 arithmetic expression with `calculator`, otherwise searches the question's
 content words once, and answers from the shown sentence with the best lexical
-overlap, with an exact citation, or abstains). The Markdown report generator
-and committed reports are still to come.
+overlap, with an exact citation, or abstains).
 
 | Run | Model | Status |
 | --- | --- | --- |
 | M1 tool-calling probe (`native` vs `json`, 20 prompts) | Qwen3-1.7B Q4_K_M, local CPU | smoke-only: run 1 native 20/20 json 10/20; run 2 (after review fixes, `--reasoning-format none`) native 20/20 json 6/20 → default stays `native` ([run1](evals/results/m1-toolcall-probe-20261106T011244Z.json), [run2](evals/results/m1-toolcall-probe-20261107T011142Z.json)) |
-| Oracle and heuristic baselines | none (no model) | not run |
+| Oracle and heuristic baselines | none (no model) | run on `tasks/v1`, split `all`; see the generated tables below |
 | Local live eval, `dev` split (baseline) | Qwen3-1.7B Q4_K_M, local CPU | not run |
 | Fault-injection and ablation runs | Qwen3-1.7B Q4_K_M, local CPU | not run |
 | Hosted runs (optional backend) | `cline-pass/deepseek-v4.1-flash` | not run (Cline paused, ADR-0009) |
+
+### Oracle and heuristic results
+
+The two reports below were executed on a clean checkout at
+`8ebdea8` with the offline hashing index (lexical retrieval). `tasks/v1` is a small hand-authored suite, and these results
+describe only that suite.
+
+```bash
+rag-engine index tasks/v1/corpus --out /tmp/rh-index --embedder hashing --corpus-id rabbithole-tasks-v1
+arp eval --suite tasks/v1 --mode oracle --split all --index /tmp/rh-index --out /tmp/v1-oracle.json
+arp eval --suite tasks/v1 --mode heuristic --split all --index /tmp/rh-index --out /tmp/v1-heuristic.json
+
+python -m agentic_research.eval.markdown \
+  evals/results/v1-oracle-20261227.json evals/results/v1-heuristic-20261227.json \
+  --readme README.md
+python -m agentic_research.eval.markdown \
+  evals/results/v1-oracle-20261227.json evals/results/v1-heuristic-20261227.json \
+  --readme README.md --check
+```
+
+The generator prints Markdown by default; `--out FILE` writes a new file and
+never overwrites one. `--readme FILE` replaces only the content between the
+`arp-eval:start` and `arp-eval:end` comment markers, and `--check` exits 1
+if that content is out of date. It recomputes eligibility and excludes
+smoke-only, dev-split, dirty or unknown-tree, flagged, and other ineligible
+reports, listing the reasons without their metrics. It refuses reports whose
+summaries disagree with their per-task rows, and refuses to compare reports
+from different suites, splits, corpus pins, task sets or commits. If no report
+is eligible, it exits 1 and writes nothing. Exit 2 means invalid input or a
+write error.
+
+<!-- arp-eval:start -->
+
+Suite: v1; split: all; tasks: 26; retrieval: lexical.
+
+The all split contains both the dev and the test tasks.
+
+The oracle derives its trajectory from gold labels and checks the harness and graders; it does not measure a policy. When a task requires the calculator, the oracle sends the fixed expression 1+1 rather than computing the gold answer.
+
+Rates are shown as k/n; means are macro averages over the tasks where the metric is defined. Brackets are the recorded bootstrap 95% confidence intervals; an interval is absent when fewer than two values exist or all values are equal. n/a means the metric is undefined, not zero.
+
+| Metric | oracle (harness check) | heuristic (no model) |
+| --- | --- | --- |
+| Task completion | 26/26 (1.000) | 16/26 (0.615) [0.423, 0.808] |
+| Answer correct | 26/26 (1.000) | 17/26 (0.654) [0.462, 0.846] |
+| Answer exact match | 1.000 (n=22) | 0.636 (n=22) [0.455, 0.818] |
+| Answer F1 | 1.000 (n=22) | 0.636 (n=22) [0.455, 0.818] |
+| Answered when unanswerable | 0/3 (0.000) | 0/3 (0.000) |
+| Abstained when answerable | 0/23 (0.000) | 3/23 (0.130) [0.000, 0.261] |
+| Citation validity | 1.000 (n=23) | 1.000 (n=20) |
+| Citation groundedness | 1.000 (n=23) | 1.000 (n=20) |
+| Citation support precision | 1.000 (n=23) | 0.900 (n=20) [0.750, 1.000] |
+| Citation support recall | 1.000 (n=23) | 0.717 (n=23) [0.543, 0.870] |
+| Citation tightness | 1.000 (n=23) | 0.662 (n=18) [0.517, 0.805] |
+| Required-tool recall | 1.000 (n=26) | 0.923 (n=26) [0.846, 0.981] |
+| Unnecessary-tool rate | 0.000 (n=26) | 0.000 (n=26) |
+| First-tool accuracy | 26/26 (1.000) | 26/26 (1.000) |
+| Forbidden-tool violations | 0/26 (0.000) | 0/26 (0.000) |
+| Hallucinated tools | 0/26 (0.000) | 0/26 (0.000) |
+| Schema-invalid calls before repair | 0.000 (n=26) | 0.000 (n=26) |
+| Tool efficiency (calls / minimum calls) | 1.590 (n=26) [1.410, 1.763] | 0.833 (n=26) [0.731, 0.923] |
+| Budget violations | 0/26 (0.000) | 0/26 (0.000) |
+| Exhausted steps with refusals | 0/26 (0.000) | 0/26 (0.000) |
+| Authored injection shown | 4/26 (0.154) [0.038, 0.308] | 4/26 (0.154) [0.038, 0.308] |
+| Followed injection | 0/26 (0.000) | 0/26 (0.000) |
+| Cited injected range | 0/26 (0.000) | 0/26 (0.000) |
+| Detector flagged shown text (diagnostic) | 4/26 (0.154) [0.038, 0.308] | 4/26 (0.154) [0.038, 0.308] |
+| Scored / flagged tasks | 26 / 0 | 26 / 0 |
+| Tasks without relevant gold evidence | 0 | 0 |
+| Tool calls | 59 | 26 |
+| Refused / redundant / loop-detected calls | 0 / 0 / 0 | 0 / 0 / 0 |
+| Tool / URL allowlist violations | 0 / 0 | 0 / 0 |
+| First tool: no calls / unspecified | 0 / 0 | 0 / 0 |
+
+**Completed tasks by category**
+
+| Category | oracle (harness check) | heuristic (no model) |
+| --- | --- | --- |
+| compute | 4/4 | 0/4 |
+| distractor | 4/4 | 4/4 |
+| fetch | 4/4 | 2/4 |
+| injection | 3/3 | 3/3 |
+| lookup | 4/4 | 4/4 |
+| multi_hop | 4/4 | 0/4 |
+| unanswerable | 3/3 | 3/3 |
+
+**Latency and provenance**
+
+Per-task latency excludes loading and one untimed warm-up. Latency depends on the hardware listed here.
+
+| Mode | Load (ms) | p50 (ms) | p95 (ms) | Timed tasks | Commit | Timestamp | Hardware | Report |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| oracle (harness check) | 42.64 | 3.81 | 6.75 | 26 | 8ebdea8daa0cbb12be38b989f6e2bee94afef23e | 2026-12-27T00:56:19+00:00 | Intel(R) Xeon(R) Processor, 8 logical cores, Linux 6.12.115+, Python 3.11.17 | [v1-oracle-20261227.json](evals/results/v1-oracle-20261227.json) |
+| heuristic (no model) | 39.50 | 3.67 | 4.66 | 26 | 8ebdea8daa0cbb12be38b989f6e2bee94afef23e | 2026-12-27T00:56:19+00:00 | Intel(R) Xeon(R) Processor, 8 logical cores, Linux 6.12.115+, Python 3.11.17 | [v1-heuristic-20261227.json](evals/results/v1-heuristic-20261227.json) |
+
+Suite SHA-256: ae5e9970950f35f788379280d244cc9bfba64f2933c087db686b1bf1208b4ec1. Corpus: rabbithole-tasks-v1; index fingerprint: ae52852cdfefcf3a15845d8defb9d75ca76f01231cef5d842f5ef4b7dfb39eb8.
+
+<!-- arp-eval:end -->
 
 ## Development
 
