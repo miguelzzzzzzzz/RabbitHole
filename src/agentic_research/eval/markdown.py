@@ -9,6 +9,7 @@ are recomputed from its per-task rows before anything is rendered.
 from __future__ import annotations
 
 import argparse
+import math
 import os
 import re
 import stat
@@ -75,6 +76,21 @@ def exclusion_reasons(report: EvalReport) -> tuple[str, ...]:
     return tuple(dict.fromkeys(reasons))
 
 
+def _same_values(a: object, b: object) -> bool:
+    """Compare recorded and recomputed values, allowing only floating-point rounding.
+
+    Python 3.12 changed the built-in sum() of floats to compensated summation,
+    so the same per-task rows can give last-bit differences across versions.
+    """
+    if isinstance(a, float) and isinstance(b, float):
+        return math.isclose(a, b, rel_tol=1e-12, abs_tol=1e-12)
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_same_values(a[k], b[k]) for k in a)
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return len(a) == len(b) and all(_same_values(x, y) for x, y in zip(a, b, strict=True))
+    return a == b
+
+
 def _check_consistency(report: EvalReport) -> None:
     """Refuse an included report whose summary disagrees with its per-task rows."""
     problems: list[str] = []
@@ -96,15 +112,23 @@ def _check_consistency(report: EvalReport) -> None:
             problems.append(f"grade metadata of task {row.task_id}")
     if report.split != "all" and any(row.split != report.split for row in report.tasks):
         problems.append("task splits")
-    if report.aggregates != aggregate(rows, n_flagged=len(report.flagged)):
+    expected = aggregate(rows, n_flagged=len(report.flagged))
+    if not _same_values(report.aggregates.model_dump(), expected.model_dump()):
         problems.append("aggregates")
-    if report.by_category != aggregate_by_category(rows, [row.category for row in report.flagged]):
+    categories = aggregate_by_category(rows, [row.category for row in report.flagged])
+    if not _same_values(
+        {name: value.model_dump() for name, value in report.by_category.items()},
+        {name: value.model_dump() for name, value in categories.items()},
+    ):
         problems.append("by_category")
     lat = report.latency
-    if [item.task_id for item in lat.tasks] != ids or lat != latency_report(
+    expected_latency = latency_report(
         lat.load_ms,
         lat.warmup_task_id,
         [(item.task_id, item.latency_ms) for item in lat.tasks],
+    )
+    if [item.task_id for item in lat.tasks] != ids or not _same_values(
+        lat.model_dump(), expected_latency.model_dump()
     ):
         problems.append("latency")
     if problems:

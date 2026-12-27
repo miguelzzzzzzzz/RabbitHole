@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import html
+import math
 import shutil
 import stat
 from pathlib import Path
@@ -264,6 +265,28 @@ def test_different_splits_and_tasks_are_refused(
     test = test.model_copy(update={"provenance": provenance})
     with pytest.raises(MarkdownError, match="different split, corpus_pin, tasks"):
         render_markdown([_src(oracle, "a.json"), _src(test, "b.json")])
+
+
+def test_consistency_allows_only_floating_point_rounding(oracle: EvalReport) -> None:
+    efficiency = oracle.aggregates.tools.efficiency_ratio
+    assert efficiency.mean is not None
+
+    def changed(mean: float) -> EvalReport:
+        tools = oracle.aggregates.tools.model_copy(
+            update={"efficiency_ratio": efficiency.model_copy(update={"mean": mean})}
+        )
+        return oracle.model_copy(
+            update={"aggregates": oracle.aggregates.model_copy(update={"tools": tools})}
+        )
+
+    name = "Tool efficiency (calls / minimum calls)"
+    rounded = changed(math.nextafter(efficiency.mean, math.inf))
+    assert _row(render_markdown([_src(rounded)]), name) == _row(
+        render_markdown([_src(oracle)]), name
+    )
+    for mean in (efficiency.mean + 0.000001, math.nan, math.inf):
+        with pytest.raises(MarkdownError, match="aggregates"):
+            render_markdown([_src(changed(mean))])
 
 
 def test_duplicate_reports_and_modes_are_refused(oracle: EvalReport, tmp_path: Path) -> None:

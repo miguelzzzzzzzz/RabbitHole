@@ -5,6 +5,9 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed (M4: Markdown report consistency across Python versions)
+- Report summaries are compared with recomputed values allowing only floating-point rounding, because Python 3.11 and 3.12+ sum floats differently. Counts and meaningful differences are still refused.
+
 ### Added (M4: Markdown report generator and committed baseline reports)
 - `python -m agentic_research.eval.markdown` renders comparable, headline-eligible `arp eval` reports as Markdown, to stdout, a new file, or a marked README section; `--check` detects a stale README. Ineligible reports are excluded with their reasons, and summaries are verified against per-task rows.
 - Committed executed clean-tree reports `evals/results/v1-oracle-20261227.json` and `evals/results/v1-heuristic-20261227.json`, and generated the README tables from them. README now states that the oracle sends a fixed expression to the calculator.
