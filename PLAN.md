@@ -553,6 +553,17 @@ Scope
     supporting sentences mapped to char spans in the *normalized* text.
     Indexed as CitationNeeded format 2 with explicit
     `corpus_id=rabbithole-hotpotqa` (pinned-`doc_id` test).
+  - Built 2026-12-28 (`scripts/download_hotpotqa.py`,
+    `eval/hotpotqa_download.py`, `eval/hotpotqa.py`): pinned Hugging Face
+    revision and CMU fallback, each with its own sha256; seeded sampler
+    stratified by type and level; committed initial lists of 10 dev and 20
+    test questions in `evals/data/` (the M5 timing pilot may define a new
+    version); builder writes the corpus, suite and offline index. Paragraphs
+    with identical normalized text share one document because CitationNeeded
+    drops duplicate content. Unresolvable supporting facts are recorded in
+    the manifest. Still to do: the CI job with a cached HotpotQA download;
+    the current `oracle_check` also requires unanswerable and authored
+    injection tasks, which HotpotQA does not have.
   - Data is never committed.
 - Graders:
   - Answer: normalized EM/F1 following the official HotpotQA normalization,

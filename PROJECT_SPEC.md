@@ -275,7 +275,7 @@ well as OpenTelemetry and any vector DB server.
      (The CMU HTTP host timed out from the dev box on 2026-10-09, while the
      HF mirror responded.)
    - Subset: a seeded, stratified sample (by `type` bridge/comparison and
-     `level`). The sample IDs are committed as `evals/data/hotpotqa_ids.v1.txt`
+     `level`). The sample IDs are committed as `evals/data/hotpotqa_ids.v1.{dev,test}.txt`
      so the subset is fixed. Size is set by a CPU timing pilot with the
      local Qwen3-1.7B in M5 and recorded, so it is not assumed here.
    - Corpus: the union of all context paragraphs of the sampled questions,

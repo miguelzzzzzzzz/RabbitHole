@@ -5,6 +5,13 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M4: HotpotQA loader)
+- `scripts/download_hotpotqa.py` downloads the pinned HotpotQA distractor validation Parquet file and verifies its sha256, with the checksum-verified CMU JSON file as a fallback for network errors.
+- `python -m agentic_research.eval.hotpotqa` samples disjoint dev/test splits stratified by type and level, and builds a pooled corpus, task suite and format-2 index (`corpus_id=rabbithole-hotpotqa`) with gold sentences mapped to normalized text.
+- Committed initial ID lists in `evals/data/` (10 dev, 20 test); dataset contents are not committed. pyarrow is an optional `hotpot` extra and is included in `dev`.
+- Tests: `tests/test_hotpotqa.py`.
+
+
 ### Fixed (M4: Markdown report consistency across Python versions)
 - Report summaries are compared with recomputed values allowing only floating-point rounding, because Python 3.11 and 3.12+ sum floats differently. Counts and meaningful differences are still refused.
 

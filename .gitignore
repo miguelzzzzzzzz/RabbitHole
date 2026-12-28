@@ -28,3 +28,6 @@ htmlcov/
 # Hypothesis example database
 .hypothesis/
 /traces/
+
+# Downloaded and generated evaluation data (never committed)
+/.data/

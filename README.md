@@ -261,6 +261,12 @@ overlap, with an exact citation, or abstains).
 | Fault-injection and ablation runs | Qwen3-1.7B Q4_K_M, local CPU | not run |
 | Hosted runs (optional backend) | `cline-pass/deepseek-v4.1-flash` | not run (Cline paused, ADR-0009) |
 
+### HotpotQA
+
+The HotpotQA loader downloads pinned, checksum-verified data and builds a
+corpus, task suite and index from the fixed ID lists in
+[evals/data/](evals/data/README.md). See that page for commands and attribution.
+
 ### Oracle and heuristic results
 
 The two reports below were executed on a clean checkout at
@@ -380,4 +386,6 @@ The fast suite blocks network access, so it never calls a model.
 
 MIT, see [LICENSE](LICENSE). `tests/hotpot_official.py` is a reference copy
 of the official HotpotQA answer metrics (Apache License 2.0, see its header),
-used only by the parity tests.
+used only by the parity tests. The HotpotQA question IDs in
+[evals/data/](evals/data/README.md) refer to HotpotQA (Yang et al., 2018),
+distributed under CC BY-SA 4.0.
