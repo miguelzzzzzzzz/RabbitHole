@@ -50,6 +50,32 @@ on 2026-12-28. A checksum mismatch stops the download and saves nothing.
 Verified cached files are reused; a corrupt cached file is refused until it is
 removed.
 
+## Oracle check
+
+To check the oracle on both splits:
+
+```bash
+CHECK_DIR=$(mktemp -d)
+arp eval --suite .data/hotpotqa-v1/suite --mode oracle --split all \
+  --index .data/hotpotqa-v1/index --out "$CHECK_DIR/oracle.json"
+python -m agentic_research.eval.oracle_check "$CHECK_DIR/oracle.json" \
+  --hotpot-suite .data/hotpotqa-v1/suite --ids evals/data --expected-tasks 30
+rm -rf "$CHECK_DIR"
+```
+
+The HotpotQA check requires the report to match the generated suite and every
+question and split in the ID lists. Every task must have a text answer and gold
+evidence, and every supporting fact must have been mapped. HotpotQA has no
+unanswerable questions and no authored injections; the check requires that
+both are absent, and keeps all other oracle requirements. Without
+`--hotpot-suite`, `oracle_check` keeps requiring unanswerable and authored
+injection tasks, as in `tasks/v1`.
+
+The `hotpotqa` job in [.github/workflows/ci.yml](../../.github/workflows/ci.yml)
+runs this check on Python 3.11 and 3.13. It caches the downloaded data under a
+key that includes the pinned revision and sha256, and verifies the data on
+every run, cached or not. A download or checksum failure fails the job.
+
 ## Output
 
 - suite/suite.yaml, suite/dev.yaml, suite/test.yaml: tasks for arp eval.

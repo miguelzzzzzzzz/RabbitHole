@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M4: HotpotQA CI)
+- A separate CI job caches the pinned HotpotQA download, verifies it on every run, and asserts that the oracle scores 100% on every applicable grader across both splits.
+- `oracle_check --hotpot-suite` checks a HotpotQA report against the generated suite and committed ID lists, and fails if any supporting fact is unresolved. The default oracle check is unchanged.
+- Tests: `tests/test_hotpotqa_oracle_check.py`.
+
 ### Added (M4: HotpotQA loader)
 - `scripts/download_hotpotqa.py` downloads the pinned HotpotQA distractor validation Parquet file and verifies its sha256, with the checksum-verified CMU JSON file as a fallback for network errors.
 - `python -m agentic_research.eval.hotpotqa` samples disjoint dev/test splits stratified by type and level, and builds a pooled corpus, task suite and format-2 index (`corpus_id=rabbithole-hotpotqa`) with gold sentences mapped to normalized text.

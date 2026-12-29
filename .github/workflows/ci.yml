@@ -46,3 +46,59 @@ jobs:
           rag-engine index tasks/v1/corpus --out "$TMP_DIR/index" --embedder hashing --corpus-id rabbithole-tasks-v1
           arp eval --suite tasks/v1 --mode oracle --split all --index "$TMP_DIR/index" --out "$TMP_DIR/oracle-v1.json"
           python -m agentic_research.eval.oracle_check "$TMP_DIR/oracle-v1.json" --expected-tasks 26
+
+  hotpotqa:
+    name: HotpotQA oracle eval (py${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.13"]
+    env:
+      HOTPOTQA_CACHE_KEY: >-
+        hotpotqa-v1-1908d6afbbead072334abe2965f91bd2709910ab-c20b638ca82b21d04fe12e14ff417ad05153d4d215a65de54497fca4e972f7c6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[hotpot]"
+      - name: Restore cached HotpotQA data
+        id: hotpotqa-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .data/hotpotqa
+          key: ${{ env.HOTPOTQA_CACHE_KEY }}
+      - name: Download and verify pinned HotpotQA data
+        id: hotpotqa-data
+        shell: bash
+        run: |
+          # Always verify the checksum, including when the cache was restored.
+          data=$(python scripts/download_hotpotqa.py)
+          echo "path=$data" >> "$GITHUB_OUTPUT"
+      - name: Save verified HotpotQA data
+        if: steps.hotpotqa-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .data/hotpotqa
+          key: ${{ env.HOTPOTQA_CACHE_KEY }}
+      - name: HotpotQA oracle eval (100% on every applicable grader)
+        shell: bash
+        env:
+          HOTPOTQA_DATA: ${{ steps.hotpotqa-data.outputs.path }}
+        run: |
+          test -n "$HOTPOTQA_DATA"
+          TMP_DIR=$(mktemp -d)
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          python -m agentic_research.eval.hotpotqa build \
+            --data "$HOTPOTQA_DATA" --ids evals/data --out "$TMP_DIR/hotpotqa"
+          arp eval --suite "$TMP_DIR/hotpotqa/suite" --mode oracle --split all \
+            --index "$TMP_DIR/hotpotqa/index" --out "$TMP_DIR/oracle-hotpotqa.json"
+          python -m agentic_research.eval.oracle_check "$TMP_DIR/oracle-hotpotqa.json" \
+            --hotpot-suite "$TMP_DIR/hotpotqa/suite" --ids evals/data --expected-tasks 30

@@ -265,7 +265,7 @@ overlap, with an exact citation, or abstains).
 
 The HotpotQA loader downloads pinned, checksum-verified data and builds a
 corpus, task suite and index from the fixed ID lists in
-[evals/data/](evals/data/README.md). See that page for commands and attribution.
+[evals/data/](evals/data/README.md). See that page for commands, the oracle check and attribution.
 
 ### Oracle and heuristic results
 

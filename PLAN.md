@@ -561,9 +561,13 @@ Scope
     version); builder writes the corpus, suite and offline index. Paragraphs
     with identical normalized text share one document because CitationNeeded
     drops duplicate content. Unresolvable supporting facts are recorded in
-    the manifest. Still to do: the CI job with a cached HotpotQA download;
-    the current `oracle_check` also requires unanswerable and authored
-    injection tasks, which HotpotQA does not have.
+    the manifest.
+  - Added 2026-12-29: the separate `hotpotqa` CI job restores a cache keyed by
+    the pinned revision and sha256, verifies the data on every run, builds the
+    suite and runs the oracle on both splits. `oracle_check --hotpot-suite`
+    checks the report against the suite and committed ID lists, refuses
+    unresolved supporting facts, and requires 100% on every applicable grader.
+    The default check for `tasks/v1` is unchanged.
   - Data is never committed.
 - Graders:
   - Answer: normalized EM/F1 following the official HotpotQA normalization,

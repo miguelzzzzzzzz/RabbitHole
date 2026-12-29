@@ -159,7 +159,7 @@ Short-horizon task list. Milestones and acceptance criteria live in `PLAN.md`.
 - [x] Chad's 2026-12-25 MINOR on `a36a62b`: README Evaluation still said the heuristic baseline was "still to come". Fixed 2026-12-26.
 - [x] Report-to-Markdown generator; committed oracle and heuristic reports from executed runs (2026-12-27, `eval/markdown.py`, `evals/results/v1-oracle-20261227.json`, `evals/results/v1-heuristic-20261227.json`, generated README tables)
 - [x] HotpotQA download script (pinned revision + sha256), seeded sampler with committed ID lists, corpus builder (`corpus_id=rabbithole-hotpotqa`) (2026-12-28, `scripts/download_hotpotqa.py`, `eval/hotpotqa.py`, `evals/data/`; initial 10 dev / 20 test questions)
-- [ ] HotpotQA CI job with cached download asserting the oracle reaches 100% (adapt `oracle_check`, which currently requires unanswerable and injection tasks)
+- [x] HotpotQA CI job with cached download asserting the oracle reaches 100% (2026-12-29, `.github/workflows/ci.yml` job `hotpotqa`, `oracle_check --hotpot-suite`; default check unchanged)
 - [x] OPT-3 decision (2026-12-14): the injection page stays in the default corpus (one corpus pin, pages citable); the runner reports injection flags for every category and a flag on a non-injection task is not a failure by itself (`tasks/v1/README.md`, ADR-0007 note)
 
 ## Later (from M1)
