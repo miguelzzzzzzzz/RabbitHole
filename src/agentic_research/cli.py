@@ -400,6 +400,7 @@ def _eval(args: argparse.Namespace) -> int:
             index=args.index,
             retrieval=args.retrieval or "lexical",
             pages_dir=args.pages,
+            search_k=args.search_k,
         )
     except EvalLaunchError as exc:
         return _fail(str(exc))
@@ -423,6 +424,12 @@ def _eval(args: argparse.Namespace) -> int:
     )
     for row in report.flagged:
         print(f"  flagged {row.task_id}: {row.gate_refusal}: {row.message}", file=sys.stderr)
+    if report.retrieval_summary is not None:
+        for short in report.retrieval_summary.underfilled:
+            print(
+                f"  underfilled {short.task_id}: n_retrieved {short.n_retrieved} < k {short.k}",
+                file=sys.stderr,
+            )
     return 0 if report.all_completed else 1
 
 
@@ -441,6 +448,13 @@ def _positive_int(text: str) -> int:
     value = int(text)
     if value < 1:
         raise argparse.ArgumentTypeError("must be >= 1")
+    return value
+
+
+def _search_k(text: str) -> int:
+    value = _positive_int(text)
+    if value > 50:
+        raise argparse.ArgumentTypeError("must be <= 50")
     return value
 
 
@@ -618,6 +632,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     evaluate.add_argument(
         "--retrieval", choices=["lexical", "hybrid"], help="search_corpus mode (default lexical)"
+    )
+    evaluate.add_argument(
+        "--search-k",
+        type=_search_k,
+        default=5,
+        metavar="K",
+        help="passages per search and unique documents scored per task, in every mode "
+        "(1-50, default 5)",
     )
     evaluate.add_argument(
         "--pages",

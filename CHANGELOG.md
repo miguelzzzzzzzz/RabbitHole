@@ -5,6 +5,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M4: equal-depth retrieval reporting)
+- `arp eval --search-k` sets one search depth for every mode and one document-level scoring cut. Reports record effective budgets and per-task unique-document retrieval, and list tasks with `n_retrieved < k`.
+- The Markdown generator renders these counts and refuses comparisons across different retrieval settings or budgets. Previously committed reports remain renderable.
+- Tests: `tests/test_eval_retrieval.py`.
+
 ### Added (M4: HotpotQA CI)
 - A separate CI job caches the pinned HotpotQA download, verifies it on every run, and asserts that the oracle scores 100% on every applicable grader across both splits.
 - `oracle_check --hotpot-suite` checks a HotpotQA report against the generated suite and committed ID lists, and fails if any supporting fact is unresolved. The default oracle check is unchanged.

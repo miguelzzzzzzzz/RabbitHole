@@ -660,6 +660,13 @@ Scope
   (3 tasks or fewer) and `headline_eligible` with
   `headline_ineligible_reasons`. `--out` writes only if absent (temp file +
   hard link, as `publish_trace`).
+  Equal-depth retrieval reporting 2026-12-30 (`eval/retrieval.py`,
+  `arp eval --search-k`): every mode searches at the same k. Scoring repeats
+  successful searches after the timed run, deduplicates documents and expands
+  chunk depth until k unique documents or exhaustion. Per-task records hold
+  effective budgets, `n_retrieved`, `underfilled`, document recall and
+  reciprocal rank; Markdown refuses comparisons with different retrieval
+  settings or budgets.
 - `HeuristicPolicy` (rule-based router plus extractive answer) as the no-LLM
   baseline.
   Built 2026-12-25 (`policies/heuristic.py`, `arp eval --mode heuristic`):

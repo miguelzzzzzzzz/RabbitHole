@@ -38,6 +38,11 @@ from agentic_research.eval.report import (
     latency_report,
     write_new_file,
 )
+from agentic_research.eval.retrieval import (
+    TaskRetrieval,
+    retrieval_problems,
+    summarize_retrieval,
+)
 from agentic_research.eval.runner import EvalReport
 
 START = "<!-- arp-eval:start -->"
@@ -131,6 +136,25 @@ def _check_consistency(report: EvalReport) -> None:
         lat.model_dump(), expected_latency.model_dump()
     ):
         problems.append("latency")
+    config = report.retrieval_config
+    if config is None:
+        if report.retrieval_summary is not None or any(
+            row.retrieval is not None for row in report.tasks
+        ):
+            problems.append("retrieval config missing")
+    else:
+        recorded: list[tuple[str, TaskRetrieval]] = []
+        for row in report.tasks:
+            if row.retrieval is None:
+                problems.append(f"retrieval of task {row.task_id} missing")
+            else:
+                recorded.append((row.task_id, row.retrieval))
+                if retrieval_problems(row.retrieval, config):
+                    problems.append(f"retrieval of task {row.task_id}")
+        if report.retrieval_summary is None or not _same_values(
+            report.retrieval_summary.model_dump(), summarize_retrieval(recorded).model_dump()
+        ):
+            problems.append("retrieval summary")
     if problems:
         raise MarkdownError(
             f"inconsistent {report.mode} report: " + ", ".join(dict.fromkeys(problems))
@@ -150,6 +174,14 @@ def _check_comparable(first: EvalReport, other: EvalReport) -> None:
         ("git_sha", first.provenance.git_sha, other.provenance.git_sha),
         ("tasks", _task_set(first), _task_set(other)),
     ]
+    pairs.append(("retrieval_config", first.retrieval_config, other.retrieval_config))
+    pairs.append(
+        (
+            "budgets",
+            {row.task_id: row.retrieval.budgets for row in first.tasks if row.retrieval},
+            {row.task_id: row.retrieval.budgets for row in other.tasks if row.retrieval},
+        )
+    )
     differences = [name for name, a, b in pairs if a != b]
     if differences:
         raise MarkdownError(
@@ -233,6 +265,62 @@ def _label(report: EvalReport) -> str:
     if report.mode == "oracle":
         return "oracle (harness check)"
     return f"{report.mode} (no model)" if report.provenance.model_free else report.mode
+
+
+def _plain(value: float | None, n: int) -> str:
+    return "n/a (n=0)" if value is None else f"{value:.3f} (n={n})"
+
+
+def _retrieval_section(reports: Sequence[EvalReport], labels: Sequence[str]) -> list[str]:
+    config = reports[0].retrieval_config
+    if config is None:
+        return []
+    summaries = []
+    for report in reports:
+        if report.retrieval_summary is None:  # pragma: no cover - consistency check requires it
+            raise MarkdownError("retrieval summary missing")
+        summaries.append(report.retrieval_summary)
+    rows = [
+        ["Searched / no-search tasks", *[f"{s.n_searched} / {s.n_no_search}" for s in summaries]],
+        [
+            "Tasks with n_retrieved < k",
+            *[_count(len(s.underfilled), s.n_searched) for s in summaries],
+        ],
+        [
+            "Underfilled tasks (n_retrieved/k)",
+            *[
+                ", ".join(
+                    f"{_text(item.task_id)} ({item.n_retrieved}/{item.k})" for item in s.underfilled
+                )
+                or "none"
+                for s in summaries
+            ],
+        ],
+        [
+            "Underfilled / failed individual searches",
+            *[f"{s.n_underfilled_searches} / {s.n_failed_searches}" for s in summaries],
+        ],
+        [
+            "Document recall@k",
+            *[_plain(s.mean_recall, s.n_relevance_scored) for s in summaries],
+        ],
+        [
+            "Document reciprocal rank@k",
+            *[_plain(s.mean_reciprocal_rank, s.n_relevance_scored) for s in summaries],
+        ],
+    ]
+    return [
+        "**Retrieval after document deduplication**",
+        "",
+        f"Search k: {config.search_k}; scoring k: {config.scoring_k} unique documents; "
+        f"initial chunk depth: {config.initial_depth}. Scoring repeats the agent's "
+        "successful searches, expanding the depth until k unique documents are found "
+        "or the index is exhausted. It does not change what the agent saw. "
+        "Recall and reciprocal rank average over searched tasks with gold documents.",
+        "",
+        *_table(["Retrieval", *labels], rows),
+        "",
+    ]
 
 
 def render_markdown(
@@ -388,6 +476,7 @@ def render_markdown(
     lines.extend(_table(["Category", *labels], category_rows))
     lines.append("")
 
+    lines.extend(_retrieval_section(reports, labels))
     lines.extend(
         [
             "**Latency and provenance**",

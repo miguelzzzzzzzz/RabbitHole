@@ -261,6 +261,26 @@ overlap, with an exact citation, or abstains).
 | Fault-injection and ablation runs | Qwen3-1.7B Q4_K_M, local CPU | not run |
 | Hosted runs (optional backend) | `cline-pass/deepseek-v4.1-flash` | not run (Cline paused, ADR-0009) |
 
+### Equal-depth retrieval reporting
+
+Every `arp eval` mode searches with the same `--search-k K` (1-50, default 5).
+The agent receives passage results as before. After the timed run, the evaluator
+repeats each successful search with the same query and filters and collapses
+chunks to unique documents, keeping the best rank. Every mode starts at
+`max(K, 50)` chunks (or the whole index if smaller) and doubles that depth until
+it has K unique documents or exhausts the index. Multiple searches of one task
+are merged round-robin by document rank.
+
+Each scored task records its effective budgets and a `retrieval` record with
+`n_retrieved`, `k`, document recall and reciprocal rank. `retrieval_summary`
+lists every searched task where `n_retrieved < k`, and the CLI prints those
+tasks to stderr. Tasks that made no search are counted separately. Failed or
+refused searches are not repeated and contribute no documents. This scoring
+does not change agent observations or task latency and does not change the exit
+status. The Markdown generator refuses to compare reports with different
+retrieval settings or per-task budgets. Reports written before this change can
+still be rendered on their own or compared with other such reports.
+
 ### HotpotQA
 
 The HotpotQA loader downloads pinned, checksum-verified data and builds a

@@ -143,6 +143,7 @@ class RagEngineBackend:
                 f"expected only {corpus_id!r}"
             )
         self._corpus_id = corpus_id
+        self._chunk_count = len(lexical.bm25)
         self._mode: RetrievalMode = mode
         self._documents = {
             doc.doc_id: StoredDocument(
@@ -163,6 +164,11 @@ class RagEngineBackend:
     @property
     def corpus_id(self) -> str:
         return self._corpus_id
+
+    @property
+    def chunk_count(self) -> int:
+        """Number of chunks in the loaded index."""
+        return self._chunk_count
 
     @property
     def mode(self) -> RetrievalMode:

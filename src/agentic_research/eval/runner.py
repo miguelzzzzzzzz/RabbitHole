@@ -75,6 +75,16 @@ from agentic_research.eval.report import (
     latency_report,
     provenance,
 )
+from agentic_research.eval.retrieval import (
+    DEFAULT_SEARCH_K,
+    FixedDepthPolicy,
+    RetrievalConfig,
+    RetrievalSummary,
+    TaskRetrieval,
+    evaluate_retrieval,
+    retrieval_config,
+    summarize_retrieval,
+)
 from agentic_research.eval.tasks import SPLITS, TaskSpec, TaskSuite, load_suite, require_valid_suite
 from agentic_research.policies.heuristic import HeuristicPolicy
 from agentic_research.policies.oracle import OraclePolicy
@@ -88,6 +98,7 @@ from agentic_research.tools.fetch import (
 )
 from agentic_research.tools.pages import bind_page_documents
 from agentic_research.tools.registry import ToolRegistry
+from agentic_research.tools.search import MAX_SEARCH_K
 from agentic_research.trace.gate import (
     CorpusPin,
     TraceGateError,
@@ -130,6 +141,8 @@ class ScoredRow(BaseModel):
     category: str
     split: str
     grade: TaskGrade
+    #: Absent from reports written before 2026-12-30.
+    retrieval: TaskRetrieval | None = None
 
 
 class PinRecord(BaseModel):
@@ -172,6 +185,9 @@ class EvalReport(BaseModel):
     smoke_only: bool
     headline_eligible: bool
     headline_ineligible_reasons: tuple[str, ...]
+    #: Absent from reports written before 2026-12-30.
+    retrieval_config: RetrievalConfig | None = None
+    retrieval_summary: RetrievalSummary | None = None
 
     @property
     def all_completed(self) -> bool:
@@ -321,10 +337,11 @@ async def _run_oracle(
     actions: Sequence[Action],
     registry: ToolRegistry,
     backend: RagEngineBackend,
+    search_k: int = DEFAULT_SEARCH_K,
 ) -> TracedRun:
     budgets = step_budget(task, actions)
     loop = AgentLoop(
-        OraclePolicy(actions),
+        FixedDepthPolicy(OraclePolicy(actions), search_k),
         ToolExecutor(registry),
         budgets,
         verifier=CitationVerifier(backend),
@@ -338,9 +355,10 @@ async def _run_heuristic(
     budgets: Budgets,
     registry: ToolRegistry,
     backend: RagEngineBackend,
+    search_k: int = DEFAULT_SEARCH_K,
 ) -> TracedRun:
     loop = AgentLoop(
-        HeuristicPolicy(),
+        FixedDepthPolicy(HeuristicPolicy(), search_k),
         ToolExecutor(registry),
         budgets,
         verifier=CitationVerifier(backend),
@@ -358,6 +376,7 @@ def run_eval(
     retrieval: RetrievalMode = "lexical",
     pages_dir: Path | None = None,
     environ: Mapping[str, str] | None = None,
+    search_k: int = DEFAULT_SEARCH_K,
 ) -> EvalReport:
     """Run ``arp eval``; `EvalLaunchError` if it cannot start."""
     started = time.perf_counter()
@@ -366,6 +385,10 @@ def run_eval(
         raise EvalLaunchError(f"unknown mode {mode!r}")
     if split not in EVAL_SPLITS:
         raise EvalLaunchError(f"unknown split {split!r}")
+    if type(search_k) is not int or not 1 <= search_k <= MAX_SEARCH_K:
+        raise EvalLaunchError(
+            f"search_k must be an integer from 1 to {MAX_SEARCH_K}, got {search_k!r}"
+        )
     try:
         suite = load_suite(suite_dir)
     except (OSError, ValueError) as exc:
@@ -390,6 +413,7 @@ def run_eval(
         raise EvalLaunchError(f"the loaded index and pages cannot be pinned: {exc}") from None
 
     tasks = select_tasks(suite, split)
+    depth_config = retrieval_config(backend, search_k)
     load_ms = (time.perf_counter() - started) * 1000.0
 
     def run_one(task: TaskSpec) -> TracedRun:
@@ -397,8 +421,10 @@ def run_eval(
         # the heuristic policy itself receives the task's question and allowlists only.
         actions = oracle_actions(task, backend, documents)
         if mode == "heuristic":
-            return asyncio.run(_run_heuristic(task, step_budget(task, actions), registry, backend))
-        return asyncio.run(_run_oracle(task, actions, registry, backend))
+            return asyncio.run(
+                _run_heuristic(task, step_budget(task, actions), registry, backend, search_k)
+            )
+        return asyncio.run(_run_oracle(task, actions, registry, backend, search_k))
 
     warmup_task_id: str | None = None
     if tasks:
@@ -427,8 +453,16 @@ def run_eval(
         grade = grade_task(
             traced.state, task, backend, trace=traced.trace, injections=suite.injections
         )
+        budgets = step_budget(task, oracle_actions(task, backend, documents))
+        task_retrieval = evaluate_retrieval(traced.state, task, budgets, backend, depth_config)
         scored.append(
-            ScoredRow(task_id=task.id, category=task.category.value, split=task.split, grade=grade)
+            ScoredRow(
+                task_id=task.id,
+                category=task.category.value,
+                split=task.split,
+                grade=grade,
+                retrieval=task_retrieval,
+            )
         )
     rows = [GroupRow(category=row.category, grade=row.grade) for row in scored]
     prov = provenance(mode)
@@ -465,6 +499,10 @@ def run_eval(
         smoke_only=smoke_only,
         headline_eligible=eligible,
         headline_ineligible_reasons=reasons,
+        retrieval_config=depth_config,
+        retrieval_summary=summarize_retrieval(
+            [(row.task_id, row.retrieval) for row in scored if row.retrieval is not None]
+        ),
     )
 
 
