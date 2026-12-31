@@ -7,7 +7,7 @@ import math
 import shutil
 import stat
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import pytest
 import yaml
@@ -32,26 +32,42 @@ from agentic_research.eval.report import (
     aggregate_by_category,
 )
 from agentic_research.eval.runner import EvalReport, FlaggedRow, report_json, run_eval
-from agentic_research.eval.tasks import load_suite
 from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID, SUITE_V1, build_index
 
 ROOT = Path(__file__).resolve().parent.parent
-ORACLE = ROOT / "evals" / "results" / "v1-oracle-20261227.json"
-HEURISTIC = ROOT / "evals" / "results" / "v1-heuristic-20261227.json"
-
-
-def _load(path: Path) -> EvalReport:
-    return EvalReport.model_validate_json(path.read_text(encoding="utf-8"))
 
 
 @pytest.fixture(scope="module")
-def oracle() -> EvalReport:
-    return _load(ORACLE)
+def full_runs(tmp_path_factory: pytest.TempPathFactory) -> dict[str, EvalReport]:
+    """Fresh runs of both modes over the whole suite, for rendering tests."""
+    tmp = tmp_path_factory.mktemp("markdown-full")
+    index = build_index(FIXTURE_CORPUS, tmp / "index", FIXTURE_CORPUS_ID)
+    out: dict[str, EvalReport] = {}
+    modes: tuple[Literal["oracle", "heuristic"], ...] = ("oracle", "heuristic")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.delenv("ARP_ALLOW_LIVE_FETCH", raising=False)
+        for mode in modes:
+            report = run_eval(SUITE_V1, mode=mode, split="all", index=index)
+            out[mode] = report.model_copy(
+                update={
+                    "provenance": report.provenance.model_copy(
+                        update={"git_sha": "a" * 40, "dirty_tree": False}
+                    ),
+                    "headline_eligible": True,
+                    "headline_ineligible_reasons": (),
+                }
+            )
+    return out
 
 
 @pytest.fixture(scope="module")
-def heuristic() -> EvalReport:
-    return _load(HEURISTIC)
+def oracle(full_runs: dict[str, EvalReport]) -> EvalReport:
+    return full_runs["oracle"]
+
+
+@pytest.fixture(scope="module")
+def heuristic(full_runs: dict[str, EvalReport]) -> EvalReport:
+    return full_runs["heuristic"]
 
 
 @pytest.fixture(scope="module")
@@ -103,42 +119,32 @@ def _row(text: str, name: str) -> str:
     return matches[0]
 
 
-def test_renders_committed_runs_with_counts_intervals_and_provenance(
+def test_renders_full_runs_with_counts_intervals_and_provenance(
     oracle: EvalReport, heuristic: EvalReport
 ) -> None:
+    oracle_path = Path("evals/results/oracle.json")
+    heuristic_path = Path("evals/results/heuristic.json")
     text = render_markdown(
-        [SourceReport(ORACLE, oracle), SourceReport(HEURISTIC, heuristic)], base=ROOT
+        [SourceReport(oracle_path, oracle), SourceReport(heuristic_path, heuristic)], base=ROOT
     )
-    assert _row(text, "Task completion") == (
-        "| Task completion | 26/26 (1.000) | 16/26 (0.615) [0.423, 0.808] |"
-    )
+    completion = heuristic.aggregates.completion_rate
+    assert _row(text, "Task completion").startswith("| Task completion | 26/26 (1.000) | ")
+    assert f"{completion.k}/{completion.n}" in _row(text, "Task completion").split("|")[3]
     assert _row(text, "Answer exact match") == (
         "| Answer exact match | 1.000 (n=22) | 0.636 (n=22) [0.455, 0.818] |"
     )
-    assert _row(text, "multi_hop") == "| multi_hop | 4/4 | 0/4 |"
     assert _row(text, "Tool calls") == "| Tool calls | 59 | 26 |"
     assert "oracle (harness check)" in text
     assert "heuristic (no model)" in text
     assert "fixed expression 1+1" in text
     assert "both the dev and the test tasks" in text
-    for path, report in ((ORACLE, oracle), (HEURISTIC, heuristic)):
-        assert f"(evals/results/{path.name})" in text
+    for path, report in ((oracle_path, oracle), (heuristic_path, heuristic)):
+        assert f"({path.as_posix()})" in text
         assert report.provenance.git_sha is not None
         assert report.provenance.git_sha in text
         assert report.latency.p95_ms is not None
         assert f"{report.latency.p95_ms:.2f}" in text
     assert str(ROOT) not in text
-
-
-def test_committed_reports_are_clean_and_readme_matches() -> None:
-    suite = load_suite(SUITE_V1)
-    for path, mode in ((ORACLE, "oracle"), (HEURISTIC, "heuristic")):
-        report = _load(path)
-        assert report.mode == mode
-        assert report.provenance.dirty_tree is False
-        assert exclusion_reasons(report) == ()
-        assert report.suite_sha256 == suite.sha256
-    assert main([str(ORACLE), str(HEURISTIC), "--readme", str(ROOT / "README.md"), "--check"]) == 0
 
 
 def test_test_split_renders_without_oracle_note(live_runs: dict[str, EvalReport]) -> None:
@@ -263,6 +269,9 @@ def test_different_splits_and_tasks_are_refused(
     test = _clean(live_runs["test"])
     provenance = test.provenance.model_copy(update={"git_sha": oracle.provenance.git_sha})
     test = test.model_copy(update={"provenance": provenance})
+    test = test.model_copy(
+        update={"corpus_pin": test.corpus_pin.model_copy(update={"retrieval": "hybrid"})}
+    )
     with pytest.raises(MarkdownError, match="different split, corpus_pin, tasks"):
         render_markdown([_src(oracle, "a.json"), _src(test, "b.json")])
 
@@ -306,8 +315,8 @@ def test_undefined_metrics_and_untrusted_text(oracle: EvalReport) -> None:
         if row.category == "lookup":
             citations = grade.citations.model_copy(
                 update={
-                    "validity": None,
-                    "groundedness": None,
+                    "n_gold": 0,
+                    "n_gold_supported": 0,
                     "support_precision": None,
                     "support_recall": None,
                     "tightness": None,

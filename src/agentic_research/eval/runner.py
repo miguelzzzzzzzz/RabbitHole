@@ -62,7 +62,12 @@ from agentic_research.backends.base import BackendError, StoredDocument
 from agentic_research.backends.rag_engine import RagEngineBackend
 from agentic_research.citations import CitationVerifier
 from agentic_research.eval.answers import AbstainGold, ListGold, NumberGold, TextGold
-from agentic_research.eval.composite import TaskGrade, grade_task
+from agentic_research.eval.composite import (
+    CURRENT_GRADING_RULE,
+    GradingRule,
+    TaskGrade,
+    grade_task,
+)
 from agentic_research.eval.report import (
     Aggregates,
     GroupRow,
@@ -172,6 +177,7 @@ class EvalReport(BaseModel):
     mode: EvalMode
     split: EvalSplit
     corpus_pin: PinRecord
+    grading_rule: GradingRule
     n_tasks: int
     n_scored: int
     n_flagged: int
@@ -486,6 +492,7 @@ def run_eval(
             engine_commit=expected.engine_commit,
             engine_url=expected.engine_url,
         ),
+        grading_rule=CURRENT_GRADING_RULE,
         n_tasks=len(tasks),
         n_scored=len(scored),
         n_flagged=len(flagged),

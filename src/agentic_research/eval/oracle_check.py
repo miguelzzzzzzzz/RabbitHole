@@ -20,6 +20,10 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from agentic_research.eval.answers import TextGold
+from agentic_research.eval.composite import (
+    CURRENT_GRADING_RULE,
+    completion_failures_of,
+)
 from agentic_research.eval.hotpotqa import CORPUS_ID as HOTPOT_CORPUS_ID
 from agentic_research.eval.hotpotqa import DEFAULT_IDS, SPLITS, read_ids
 from agentic_research.eval.hotpotqa_download import SOURCES
@@ -81,6 +85,11 @@ def _check(report: EvalReport, *, expected_tasks: int | None, hotpotqa: bool) ->
         failures.append(f"report_kind={report.report_kind!r}, expected 'arp-eval'")
     if report.mode != "oracle":
         failures.append(f"mode={report.mode!r}, expected 'oracle'")
+    if report.grading_rule != CURRENT_GRADING_RULE:
+        failures.append(
+            f"grading_rule={report.grading_rule.model_dump()!r}, "
+            f"expected {CURRENT_GRADING_RULE.model_dump()!r}"
+        )
     if expected_tasks is not None and n != expected_tasks:
         failures.append(f"n_tasks={n}, expected {expected_tasks}")
     if n <= 0:
@@ -96,6 +105,17 @@ def _check(report: EvalReport, *, expected_tasks: int | None, hotpotqa: bool) ->
             failures.append(
                 f"task {row.task_id} not completed: failures={row.grade.completion_failures}"
             )
+        else:
+            recomputed = completion_failures_of(row.grade)
+            if recomputed:
+                failures.append(
+                    f"task {row.task_id} marked completed but its stored grades give {recomputed}"
+                )
+        cit = row.grade.citations
+        if cit.n_gold_supported != cit.n_gold:
+            failures.append(
+                f"task {row.task_id} supports {cit.n_gold_supported}/{cit.n_gold} gold spans"
+            )
 
     agg = report.aggregates
     if agg.n_scored != n:
@@ -107,6 +127,13 @@ def _check(report: EvalReport, *, expected_tasks: int | None, hotpotqa: bool) ->
 
     # Completion and answer grader
     _require_rate(failures, "completion_rate", agg.completion_rate, expected_rate=1.0, expected_n=n)
+    _require_rate(
+        failures,
+        "full_support_completion",
+        agg.full_support_completion,
+        expected_rate=1.0,
+        expected_n=n,
+    )
     _require_rate(failures, "answer_correct", agg.answer_correct, expected_rate=1.0, expected_n=n)
     _require_mean(failures, "answer_em", agg.answer_em, expected_mean=1.0)
     _require_mean(failures, "answer_f1", agg.answer_f1, expected_mean=1.0)

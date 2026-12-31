@@ -147,6 +147,9 @@ class Aggregates(_Frozen):
     n_no_relevant: int = Field(ge=0)
 
     completion_rate: RateMetric
+    #: Secondary: completed tasks that support every gold span, over the same
+    #: tasks as ``completion_rate``. Correct abstentions count in both.
+    full_support_completion: RateMetric
     answer_em: MeanMetric
     answer_f1: MeanMetric
     answer_correct: RateMetric
@@ -272,6 +275,9 @@ def aggregate(rows: Sequence[GroupRow], *, n_flagged: int) -> Aggregates:
         n_flagged=n_flagged,
         n_no_relevant=sum(1 for g in grades if g.no_relevant),
         completion_rate=rate_metric([g.completed for g in relevant]),
+        full_support_completion=rate_metric(
+            [g.completed and g.citations.n_gold_supported == g.citations.n_gold for g in relevant]
+        ),
         answer_em=mean_metric([g.answer.em for g in grades]),
         answer_f1=mean_metric([g.answer.f1 for g in grades]),
         answer_correct=rate_metric([g.answer.correct for g in grades]),

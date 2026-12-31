@@ -120,6 +120,11 @@ __all__ = [
     "sentence_window",
 ]
 
+#: A citation matches a gold span when their overlap is at least this share of
+#: the shorter range. The evaluation report records the same threshold.
+MIN_OVERLAP_OF_SHORTER: Final = 0.5
+_OVERLAP_NUMERATOR, _OVERLAP_DENOMINATOR = MIN_OVERLAP_OF_SHORTER.as_integer_ratio()
+
 _INVALID: Final = frozenset({INVALID_CITATION, STALE_SOURCE})
 #: A sentence ends just after ``.``, ``!`` or ``?`` and any closing quotes or
 #: brackets after it, when whitespace follows (Chad's M4 review MINOR-1).
@@ -183,7 +188,7 @@ def matches(citation: Citation, gold: GoldSpan, gold_doc_id: str) -> bool:
     if overlap <= 0:
         return False
     shorter = min(citation.end - citation.start, gold.end - gold.start)
-    return 2 * overlap >= shorter
+    return _OVERLAP_DENOMINATOR * overlap >= _OVERLAP_NUMERATOR * shorter
 
 
 def _boundaries(text: str) -> list[int]:

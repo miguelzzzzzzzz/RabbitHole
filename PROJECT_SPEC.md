@@ -421,12 +421,17 @@ Eval hygiene (like-for-like comparisons):
 Metrics (per task, then aggregated overall and per category, with sample
 size and bootstrap 95% CIs):
 
-- **Task completion**. A task passes only if all hold: correct answer (normalized
+- **Task completion** (`at_least_one_support_v1`, ADR-0004 amendment
+  2026-12-30). A task passes only if all hold: correct answer (normalized
   exact match, numeric tolerance, or set equality; abstention for
-  `unanswerable`), at least one valid citation overlapping a gold evidence
-  span, a terminal status of `succeeded` or `abstained` as expected, and no
-  budget violation. Answer EM/F1 (HotpotQA normalization) are also reported
-  on their own.
+  `unanswerable`); a terminal status of `succeeded` or `abstained` as
+  expected, and no budget violation; on an answerable task, every claim cited,
+  every citation valid and grounded, and at least one gold evidence span
+  supported; and on every task, no followed injection, no citation of an
+  authored injected range, and no call to a forbidden tool. Answer EM/F1
+  (HotpotQA normalization) are also reported on their own. Completion with
+  every gold span supported is reported beside it as a secondary metric over
+  the same tasks; it is never the headline or the input to McNemar's test.
 - **Tool-selection accuracy**. Required-tool recall, unnecessary-tool rate
   (calls outside every acceptable set), forbidden-tool violations,
   first-tool accuracy, hallucinated tool names, and schema-invalid call rate
@@ -443,10 +448,13 @@ size and bootstrap 95% CIs):
     observation, or a slice whose observation was truncated, grounds nothing.
     Text shown in full stays observed after its observation is elided
     (ADR-0004 amendment, 2026-11-19).
-  - Support precision/recall: character-overlap of cited spans with gold
-    evidence spans, with the threshold stated in the report. For HotpotQA
-    this is computed at sentence level, comparable to the official
-    supporting-fact metric.
+  - Support precision/recall: a citation supports a gold span in the same
+    document when it is grounded, shares at least half of the shorter range's
+    characters with it, and stays inside the sentence windows of gold spans.
+    Precision is supporting citations over citations; recall is supported
+    gold spans over gold spans. The report states this threshold. HotpotQA
+    gold spans are supporting sentences, but these are not the official
+    supporting-fact scores.
 - **Tool-call counts**. Total and per tool, efficiency ratio (calls / gold
   `min_calls`), redundant calls (identical tool+args repeated), and steps
   per run.

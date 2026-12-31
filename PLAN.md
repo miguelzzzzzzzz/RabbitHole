@@ -626,6 +626,16 @@ Scope
   - Composite task completion. Built 2026-12-19 (`eval/composite.py`, `grade_task`: `completed`,
     `completion_failures`, `budget_violated`, `exhausted_steps_with_refusals`, `no_relevant`;
     real oracle runs score 100% across all 26 `tasks/v1` tasks).
+    Changed 2026-12-31 after Chad's M4 review MAJOR-1, following Bogart's decision:
+    completion follows `at_least_one_support_v1` (PROJECT_SPEC, ADR-0004 amendment
+    2026-12-30). An answerable task needs a correct answer with every claim cited,
+    valid grounded citations and at least one tight citation supporting a gold span.
+    Loose citations support nothing but do not fail a task that has other support.
+    Injections and forbidden tools still fail the task. `full_support_completion`
+    is a secondary metric requiring every gold span. Reports record `grading_rule`;
+    Markdown excludes reports graded with another rule and recomputes each task's
+    completion from its stored grades. `oracle_check` requires the current rule and
+    100% on both completion metrics.
 - Runner: `arp eval --suite ... --mode {oracle,heuristic,...} --split ...`
   writes a JSON report with config, suite version and hash, dataset checksum,
   git SHA, dirty-tree flag, hardware, timestamp, per-task records (including
@@ -779,6 +789,21 @@ Acceptance criteria
   launch, refusal counts, injection judged on shown text), and the
   custom-tokenizer refusal.
 
+- A correct answer with one supporting citation out of two gold spans is
+  completed and does not count toward `full_support_completion`. With both,
+  it counts toward both.
+- A correct answer whose only citation is loose, or misses every gold span,
+  fails with `no_support`. A loose citation beside a supporting one completes,
+  with `n_loose == 1`.
+- A followed injection, a cited injected range and a forbidden tool each
+  still fail an otherwise completed task.
+- The oracle scores 100% on both metrics on both suites.
+- A report with a different `grading_rule` stays out of claim tables, and
+  a row whose `completed` disagrees with its stored grades is refused.
+- The generated table states the rule and the 50% threshold.
+  Completion cases are tested in `tests/test_eval_completion_rule.py`, and CI runs
+  the oracle check on both suites.
+
 Tests
 - Each grader: positive, negative, and edge cases (empty answer, multiple
   citations, overlapping spans, alias match, numeric tolerance boundary).
@@ -848,6 +873,9 @@ Scope
   - Tool outputs are recomputed at replay time.
 - Timing pilot on the `dev` split (a handful of tasks) with the local model to
   pick subset sizes that fit CPU wall-clock. Recorded in the report config.
+- The policy prompt asks for a citation for each fact the answer relies on,
+  the same for the agent and the single-shot baseline. Completion uses
+  `at_least_one_support_v1` (ADR-0004); `full_support_completion` is secondary.
 - **Baseline run**: the first `live-local` agent and single-shot runs on the
   `dev` split are the baseline. Any regression thresholds are derived from it
   and written to `evals/thresholds.v1.json` (with the baseline report path

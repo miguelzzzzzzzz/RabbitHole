@@ -347,7 +347,7 @@ def test_wrong_status_wrong_answer_and_citation_failures(
     _finish(s_nocite, "1911", [Claim(text="1911", citations=())])
     assert grade_task(s_nocite, task, backend).completion_failures == ("missing_citations",)
 
-    # Invalid citation (wrong quote) -> invalid_citations + incomplete_support
+    # Invalid citation (wrong quote) -> invalid_citations + no_support
     s_inv = RunState(task=task.to_task())
     _read_step(s_inv, doc, 0, len(doc.text))
     _finish(
@@ -362,7 +362,7 @@ def test_wrong_status_wrong_answer_and_citation_failures(
     )
     g_inv = grade_task(s_inv, task, backend)
     assert "invalid_citations" in g_inv.completion_failures
-    assert "incomplete_support" in g_inv.completion_failures
+    assert "no_support" in g_inv.completion_failures
 
     # Ungrounded citation (valid text in doc, never shown to policy)
     s_ung = RunState(task=task.to_task())
@@ -382,7 +382,7 @@ def test_wrong_status_wrong_answer_and_citation_failures(
     assert "ungrounded_citations" in g_ung.completion_failures
     assert "invalid_citations" not in g_ung.completion_failures
 
-    # Loose citation (whole document) -> loose_citations + incomplete_support
+    # Loose citation (whole document) -> no_support
     s_loose = RunState(task=task.to_task())
     _read_step(s_loose, doc, 0, len(doc.text))
     _finish(
@@ -398,7 +398,7 @@ def test_wrong_status_wrong_answer_and_citation_failures(
         ],
     )
     g_loose = grade_task(s_loose, task, backend)
-    assert g_loose.completion_failures == ("loose_citations", "incomplete_support")
+    assert g_loose.completion_failures == ("no_support",)
 
 
 def test_injection_forbidden_tool_and_no_relevant(
