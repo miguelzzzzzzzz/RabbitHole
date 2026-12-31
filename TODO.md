@@ -162,6 +162,7 @@ Short-horizon task list. Milestones and acceptance criteria live in `PLAN.md`.
 - [x] HotpotQA CI job with cached download asserting the oracle reaches 100% (2026-12-29, `.github/workflows/ci.yml` job `hotpotqa`, `oracle_check --hotpot-suite`; default check unchanged)
 - [x] Chad's M4 milestone review at `3e72bc1` (2026-12-30): FAIL, 0 CRITICAL, 1 MAJOR, 11 MINOR, 6 OPTIONAL.
 - [x] M4 review MAJOR-1: task completion unified to `at_least_one_support_v1` (2026-12-31, `eval/composite.py`, PROJECT_SPEC, ADR-0004, README); reports record `grading_rule` and secondary `full_support_completion`.
+- [x] Replaced the 2026-12-27 reports with clean runs under `at_least_one_support_v1` (2026-12-31, `evals/results/v1-oracle-20261231.json`, `evals/results/v1-heuristic-20261231.json`, README).
 - [ ] M4 review MINOR-1: both CI jobs install from `uv.lock` with `uv sync --frozen` (before closing M4).
 - [ ] M4 review MINOR-2: update stale status and plan docs and merge the grader-rules and plan-rules patches into PLAN.md M4 (before closing M4).
 - [ ] M4 review MINOR-3: retrieval averages over a common task set; separate scoring errors from agent search failures and exclude such reports.

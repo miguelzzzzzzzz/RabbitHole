@@ -721,6 +721,12 @@ Scope
   `evals/results/v1-heuristic-20261227.json` from clean runs at `8ebdea8`
   (`--split all`, offline hashing index, lexical retrieval): oracle 26/26
   completed, heuristic 16/26 completed; both 26 scored and 0 flagged.
+  Replaced 2026-12-31 by
+  `evals/results/v1-oracle-20261231.json` and
+  `evals/results/v1-heuristic-20261231.json` from clean runs at `9a9062c`
+  under `at_least_one_support_v1`: oracle 26/26 completed and 26/26 with full
+  support; heuristic 17/26 completed and 16/26 with full support; both 26
+  scored and 0 flagged.
 
 Deliverables
 - `tasks/v1/`, `src/agentic_research/eval/`, `scripts/download_hotpotqa.py`,

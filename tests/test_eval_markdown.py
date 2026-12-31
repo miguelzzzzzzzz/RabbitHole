@@ -32,9 +32,16 @@ from agentic_research.eval.report import (
     aggregate_by_category,
 )
 from agentic_research.eval.runner import EvalReport, FlaggedRow, report_json, run_eval
+from agentic_research.eval.tasks import load_suite
 from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID, SUITE_V1, build_index
 
 ROOT = Path(__file__).resolve().parent.parent
+ORACLE = ROOT / "evals" / "results" / "v1-oracle-20261231.json"
+HEURISTIC = ROOT / "evals" / "results" / "v1-heuristic-20261231.json"
+
+
+def _load(path: Path) -> EvalReport:
+    return EvalReport.model_validate_json(path.read_text(encoding="utf-8"))
 
 
 @pytest.fixture(scope="module")
@@ -145,6 +152,48 @@ def test_renders_full_runs_with_counts_intervals_and_provenance(
         assert report.latency.p95_ms is not None
         assert f"{report.latency.p95_ms:.2f}" in text
     assert str(ROOT) not in text
+
+
+def test_renders_committed_runs_with_counts_intervals_and_provenance() -> None:
+    oracle = _load(ORACLE)
+    heuristic = _load(HEURISTIC)
+    text = render_markdown(
+        [SourceReport(ORACLE, oracle), SourceReport(HEURISTIC, heuristic)], base=ROOT
+    )
+    assert _row(text, "Task completion") == (
+        "| Task completion | 26/26 (1.000) | 17/26 (0.654) [0.462, 0.846] |"
+    )
+    assert _row(text, "Completed with all gold evidence cited (secondary)") == (
+        "| Completed with all gold evidence cited (secondary) | 26/26 (1.000) | "
+        "16/26 (0.615) [0.423, 0.808] |"
+    )
+    assert _row(text, "Answer exact match") == (
+        "| Answer exact match | 1.000 (n=22) | 0.636 (n=22) [0.455, 0.818] |"
+    )
+    assert _row(text, "multi_hop") == "| multi_hop | 4/4 | 1/4 |"
+    assert _row(text, "Tool calls") == "| Tool calls | 59 | 26 |"
+    assert "oracle (harness check)" in text
+    assert "heuristic (no model)" in text
+    assert "fixed expression 1+1" in text
+    assert "both the dev and the test tasks" in text
+    for path, report in ((ORACLE, oracle), (HEURISTIC, heuristic)):
+        assert f"(evals/results/{path.name})" in text
+        assert report.provenance.git_sha is not None
+        assert report.provenance.git_sha in text
+        assert report.latency.p95_ms is not None
+        assert f"{report.latency.p95_ms:.2f}" in text
+    assert str(ROOT) not in text
+
+
+def test_committed_reports_are_clean_and_readme_matches() -> None:
+    suite = load_suite(SUITE_V1)
+    for path, mode in ((ORACLE, "oracle"), (HEURISTIC, "heuristic")):
+        report = _load(path)
+        assert report.mode == mode
+        assert report.provenance.dirty_tree is False
+        assert exclusion_reasons(report) == ()
+        assert report.suite_sha256 == suite.sha256
+    assert main([str(ORACLE), str(HEURISTIC), "--readme", str(ROOT / "README.md"), "--check"]) == 0
 
 
 def test_test_split_renders_without_oracle_note(live_runs: dict[str, EvalReport]) -> None:

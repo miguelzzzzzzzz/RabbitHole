@@ -7,7 +7,7 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed (M4: task completion rule)
 - Task completion now follows `at_least_one_support_v1`, matching PROJECT_SPEC: at least one supporting citation is enough. The failure codes `loose_citations` and `incomplete_support` are replaced by `no_support`; injection and forbidden-tool failures are unchanged.
-- Reports require `grading_rule` (rule, support threshold and failure codes) and the secondary aggregate `full_support_completion`. Earlier reports without these fields are no longer read; the 2026-12-27 reports were removed.
+- Reports require `grading_rule` (rule, support threshold and failure codes) and the secondary aggregate `full_support_completion`. Earlier reports without these fields are no longer read; the 2026-12-27 reports were replaced by clean runs from 2026-12-31.
 - Markdown excludes reports with a different grading rule, refuses rows whose completion disagrees with stored grades, and renders the rule above the metrics table. `oracle_check` requires the current rule and full marks on both completion metrics.
 - Tests: `tests/test_eval_completion_rule.py`.
 
