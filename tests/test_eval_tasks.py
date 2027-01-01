@@ -305,6 +305,7 @@ def test_load_suite_reads_both_splits_in_order(tmp_path: Path) -> None:
         test=[_task(id="t1", split="test")],
     )
     suite = load_suite(root)
+    assert load_suite(str(root)) == suite
     assert (suite.name, suite.corpus_id, suite.root) == ("v1", FIXTURE_CORPUS_ID, root.resolve())
     assert [t.id for t in suite.tasks] == ["d1", "d2", "t1"]
     assert [t.id for t in suite.split("dev")] == ["d1", "d2"]
@@ -314,6 +315,13 @@ def test_load_suite_reads_both_splits_in_order(tmp_path: Path) -> None:
         suite.task("nope")
     with pytest.raises(ValueError, match="unknown split 'train'"):
         suite.split("train")
+
+
+@pytest.mark.parametrize("as_string", [False, True])
+def test_load_suite_rejects_a_missing_directory(tmp_path: Path, as_string: bool) -> None:
+    missing = tmp_path / "missing"
+    with pytest.raises(TaskSuiteError, match="is not a directory"):
+        load_suite(str(missing) if as_string else missing)
 
 
 def test_one_split_file_is_enough(tmp_path: Path) -> None:

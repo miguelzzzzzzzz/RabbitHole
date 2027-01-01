@@ -62,7 +62,7 @@ BOOTSTRAP_SEED = 0
 #: acceptance: "a 3-task smoke suite is labelled smoke-only").
 SMOKE_MAX_TASKS = 3
 
-#: Modes that call no model. ``oracle`` is the only one implemented so far.
+#: Modes that call no model.
 MODEL_FREE_MODES = frozenset({"oracle", "heuristic"})
 
 

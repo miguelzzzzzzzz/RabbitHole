@@ -522,14 +522,20 @@ Regression gate in CI: `replay` over the committed cassettes must reproduce
 the committed report's non-latency metrics exactly, and `oracle` must score
 100% on every grader.
 
-Results (placeholder, to be filled only from committed reports under `evals/results/`):
+Results (only from committed reports under `evals/results/`). The generated
+tables in [README](README.md#oracle-and-heuristic-results) show both
+model-free baselines on all 26 `tasks/v1` tasks, split `all`, from
+[v1-oracle-20261231.json](evals/results/v1-oracle-20261231.json) and
+[v1-heuristic-20261231.json](evals/results/v1-heuristic-20261231.json):
 
 | Mode / config | Suite | n | Completion | Tool-sel. recall | Citation validity | Calls / task | p95 latency | Reported cost |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| oracle | v1 | not run | not run | not run | not run | not run | not run | n/a |
-| heuristic | v1 | not run | not run | not run | not run | not run | not run | n/a |
+| oracle | v1 | 26 | 26/26 (1.000) | 1.000 | 1.000 (n=23) | 2.27 | 7.08 ms | n/a |
+| heuristic | v1 | 26 | 17/26 (0.654) | 0.923 | 1.000 (n=20) | 1.00 | 4.78 ms | n/a |
 | single-shot (Qwen3-1.7B Q4_K_M, local CPU) | v1 | not run | not run | not run | not run | not run | not run | zero spend |
 | agent (Qwen3-1.7B Q4_K_M, local CPU) | v1 | not run | not run | not run | not run | not run | not run | zero spend |
+
+Calls / task above is the report's total tool calls divided by scored tasks.
 
 Optional hosted extra (separate table; never a headline number):
 

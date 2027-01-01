@@ -413,9 +413,9 @@ def _suite_sha256(root: Path) -> str:
     return digest.hexdigest()
 
 
-def load_suite(directory: Path) -> TaskSuite:
+def load_suite(directory: str | Path) -> TaskSuite:
     """The suite in ``directory``; `TaskSuiteError` names the first problem found."""
-    root = directory.resolve()
+    root = Path(directory).resolve()
     if not root.is_dir():
         raise TaskSuiteError(f"{directory} is not a directory")
     manifest_path = root / SUITE_FILE

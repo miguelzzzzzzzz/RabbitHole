@@ -1,11 +1,11 @@
-"""The ``arp eval`` runner (M4): oracle runs over a task suite, gated, graded and aggregated.
+"""The ``arp eval`` runner (M4): oracle and heuristic runs, gated, graded and aggregated.
 
-``arp eval --suite DIR --mode oracle --split {dev,test,all} --index DIR``
+``arp eval --suite DIR --mode {oracle,heuristic} --split {dev,test,all} --index DIR``
 loads the suite, the index and the suite's fixture pages, checks the suite
 against them (`require_valid_suite`), runs every task of the split through a
-real `AgentLoop` driven by an `OraclePolicy`, and grades each run with
-`grade_task` (answer, citations, tools, injections, composite completion,
-latency and tokens).
+real `AgentLoop` driven by an `OraclePolicy` or a `HeuristicPolicy`, and grades
+each run with `grade_task` (answer, citations, tools, injections, composite
+completion, latency and tokens).
 
 Oracle trajectories (``oracle_actions``): ``tasks/v1`` stores no trajectory
 files, so the oracle trajectory of a task is derived from its gold labels.
@@ -30,8 +30,8 @@ Per-trace gates, before grading: `require_citations_verified`, then
 never one read back from the traces. A refused trace is a flagged row with
 its `GateRefusal` code and no grade.
 
-The report (``report_kind: arp-eval``) holds the per-task rows and, from the
-second slice on, aggregates with seeded bootstrap CIs over the scored rows,
+The report (``report_kind: arp-eval``) holds the per-task rows, aggregates
+with seeded bootstrap CIs over the scored rows,
 the same aggregates per category, wall-clock latency (``load_ms`` separate
 from per-task p50/p95, after one untimed warm-up), provenance (``git_sha``,
 ``dirty_tree``, timestamp, hardware) and the ``smoke_only`` /

@@ -25,27 +25,27 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - name: Install
+      - name: Install from uv.lock
+        shell: bash
         run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[dev]"
+          python -m pip install uv==0.13.8
+          uv lock --check
+          uv sync --frozen --python "$(command -v python)" --extra dev
       - name: Ruff (lint)
-        run: ruff check .
+        run: uv run --frozen --no-sync ruff check .
       - name: Ruff (format check)
-        run: ruff format --check .
+        run: uv run --frozen --no-sync ruff format --check .
       - name: Mypy (strict)
-        run: mypy
+        run: uv run --frozen --no-sync mypy
       - name: Pytest (no model calls; network blocked; branch coverage >= 96%)
-        run: pytest -m "not slow" --cov --cov-report=term-missing
+        run: uv run --frozen --no-sync pytest -m "not slow" --cov --cov-report=term-missing
       - name: Oracle eval on tasks/v1 (index build + 100% on every grader)
         run: |
           TMP_DIR=$(mktemp -d)
           trap 'rm -rf "$TMP_DIR"' EXIT
-          rag-engine index tasks/v1/corpus --out "$TMP_DIR/index" --embedder hashing --corpus-id rabbithole-tasks-v1
-          arp eval --suite tasks/v1 --mode oracle --split all --index "$TMP_DIR/index" --out "$TMP_DIR/oracle-v1.json"
-          python -m agentic_research.eval.oracle_check "$TMP_DIR/oracle-v1.json" --expected-tasks 26
+          uv run --frozen --no-sync rag-engine index tasks/v1/corpus --out "$TMP_DIR/index" --embedder hashing --corpus-id rabbithole-tasks-v1
+          uv run --frozen --no-sync arp eval --suite tasks/v1 --mode oracle --split all --index "$TMP_DIR/index" --out "$TMP_DIR/oracle-v1.json"
+          uv run --frozen --no-sync python -m agentic_research.eval.oracle_check "$TMP_DIR/oracle-v1.json" --expected-tasks 26
 
   hotpotqa:
     name: HotpotQA oracle eval (py${{ matrix.python-version }})
@@ -63,12 +63,12 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-          cache: pip
-          cache-dependency-path: pyproject.toml
-      - name: Install
+      - name: Install from uv.lock
+        shell: bash
         run: |
-          python -m pip install --upgrade pip
-          pip install -e ".[hotpot]"
+          python -m pip install uv==0.13.8
+          uv lock --check
+          uv sync --frozen --python "$(command -v python)" --extra hotpot
       - name: Restore cached HotpotQA data
         id: hotpotqa-cache
         uses: actions/cache/restore@v4
@@ -80,7 +80,7 @@ jobs:
         shell: bash
         run: |
           # Always verify the checksum, including when the cache was restored.
-          data=$(python scripts/download_hotpotqa.py)
+          data=$(uv run --frozen --no-sync python scripts/download_hotpotqa.py)
           echo "path=$data" >> "$GITHUB_OUTPUT"
       - name: Save verified HotpotQA data
         if: steps.hotpotqa-cache.outputs.cache-hit != 'true'
@@ -96,9 +96,9 @@ jobs:
           test -n "$HOTPOTQA_DATA"
           TMP_DIR=$(mktemp -d)
           trap 'rm -rf "$TMP_DIR"' EXIT
-          python -m agentic_research.eval.hotpotqa build \
+          uv run --frozen --no-sync python -m agentic_research.eval.hotpotqa build \
             --data "$HOTPOTQA_DATA" --ids evals/data --out "$TMP_DIR/hotpotqa"
-          arp eval --suite "$TMP_DIR/hotpotqa/suite" --mode oracle --split all \
+          uv run --frozen --no-sync arp eval --suite "$TMP_DIR/hotpotqa/suite" --mode oracle --split all \
             --index "$TMP_DIR/hotpotqa/index" --out "$TMP_DIR/oracle-hotpotqa.json"
-          python -m agentic_research.eval.oracle_check "$TMP_DIR/oracle-hotpotqa.json" \
+          uv run --frozen --no-sync python -m agentic_research.eval.oracle_check "$TMP_DIR/oracle-hotpotqa.json" \
             --hotpot-suite "$TMP_DIR/hotpotqa/suite" --ids evals/data --expected-tasks 30

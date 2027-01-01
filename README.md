@@ -8,9 +8,9 @@ versioned JSONL traces, and programmatic trajectory evals. The default policy
 model is a small local model (Qwen3-1.7B, quantized, on CPU); CI never calls a
 model.
 
-**Status:** M1 done (2026-11-08), M2 done (2026-11-16), M3 done (2026-12-03, research tools, citations and guardrails; review MINORs tracked in TODO.md); M4 next. Built so far: package scaffold and CI, typed
+**Status:** M1 done (2026-11-08), M2 done (2026-11-16), M3 done (2026-12-03, research tools, citations and guardrails; review MINORs tracked in TODO.md); M4 in progress (task suites, graders and eval runner built, awaiting re-review before closing). Built so far: package scaffold and CI, typed
 tool contracts and a validating tool registry, the `calculator` tool, trace
-schema v1 (JSONL), `arp tools schema`, a pinned local model runtime
+schema v2 (JSONL; the reader also accepts v1), `arp tools schema`, a pinned local model runtime
 (llama.cpp `llama-server` + Qwen3-1.7B Q4_K_M), `arp doctor` (memory
 preflight + serve-flag + `/v1/models` checks), and a minimal
 `OpenAICompatibleProvider` (httpx, native `tool_calls` parsing), and the
@@ -49,7 +49,8 @@ zero-width-padded tags inside the content are escaped), and a conservative
 pattern-based detector flags instruction-like text in tool results as
 `injection_flagged` trace events and as document-offset ranges on evidence
 spans (it records; it does not block, and it will miss obfuscated text).
-Not built yet: model-backed `arp run` providers, `final_answer` in the LLM policy's reply format (the schema exists; M5 wires it in) and evals. `arp probe tool-calls` has been run on the box (smoke-only; see [docs/providers.md](docs/providers.md)). Other evals are still "not run".
+M4 adds the hand-authored suite `tasks/v1/`, the HotpotQA loader, deterministic trajectory graders and `arp eval` with oracle and heuristic modes.
+Not built yet: model-backed `arp run` providers and `final_answer` in the LLM policy's reply format (the schema exists; M5 wires it in). `arp probe tool-calls` has been run on the box (smoke-only; see [docs/providers.md](docs/providers.md)). Oracle and heuristic baseline reports for `tasks/v1` are committed; local live, fault-injection and hosted evals are still "not run" (see [Evaluation](#evaluation)).
 
 ## Architecture
 
@@ -67,13 +68,13 @@ The agent is a hand-rolled loop (ADR-0001), not a framework. Planned shape
 | JSON-in-text tool protocol | strict parser, `<think>` strip, reason codes, `parse_failures` counter | built (M1) |
 | Tool-calling probe | frozen 20-prompt probe picks native vs json default | built (M1); default `native` |
 | Agent loop, run state, budgets, timeouts/retries | `run(task, budgets)`; failures become observations or a terminal status, never exceptions | built (M2) |
-| Run tracing, `arp run`, `arp trace show` | every run writes a trace v1 file; scripted provider only (no model) | built (M2) |
+| Run tracing, `arp run`, `arp trace show` | every run writes a trace v2 file; scripted provider only (no model) | built (M2) |
 | Search backends | `SearchBackend` contract; `RagEngineBackend` over a [CitationNeeded](https://github.com/miguelzzzzzzzz/CitationNeeded) `v1.0.0` index (format 2, explicit `corpus_id`, BM25 default, hybrid option, `search --json` `schema_version` gate); `FixtureSearchBackend` for tests | built (M3) |
 | Research tools | `search_corpus` (top-k passages with citation fields, each checked against the backend's stored document; a mismatch fails the call `backend_inconsistent`) and `read_document` (bounded slice of the normalized stored text) over any `SearchBackend`, run in a worker thread; `EvidenceStore` of the spans a run's policy was shown in full, built from its recorded steps and observations (search observations cut at passage boundaries); `arp run --index DIR --corpus-id ID` runs them over a CitationNeeded index, with `--provider oracle --trajectory FILE` for a fixed action list | built (M3) |
 | Citations | `FinalAnswer.claims` with `Citation`s (`doc_id`, `start`, `end`, `quote`, optional `content_hash`); `CitationVerifier` rejects `no_citation`, `invalid_citation` (unknown doc, offsets, quote), `stale_source` and `ungrounded_citation` with repair feedback (no entailment check: "verified" is not "correct"; correctness is graded in M4); `evidence_dropped_truncated` trace events with a `reason` | built (M3) |
 | `fetch_url` | fixture page map by URL; stdlib HTML-to-text with offsets, paged in 1500-char slices; live HTTP only with `ARP_ALLOW_LIVE_FETCH=true` and an exact-host allowlist (ports 80/443 unless an entry names one; `trust_env=False`; no redirects followed, size and content-type limits); never opens a socket otherwise (tested) | built (M3; in `arp run` via `--pages DIR` / `ARP_ALLOW_LIVE_FETCH`, `--allow-url`; fixture pages citable over an index via `arp pages build`, live pages never) |
 | Guardrails | tool observations wrapped in an untrusted-data envelope in LLM prompts (seed-derived id in both tags; tags inside the content escaped, including zero-width-padded and fullwidth ones); conservative pattern-based injection detector: `injection_flagged` trace events and flagged evidence spans with injected ranges in document offsets (records only; it will miss obfuscated text); per-task tool and `fetch_url` URL allowlists (`Task.allowed_tools` / `allowed_urls`, `arp run --allow-tool` / `--allow-url`): calls outside them are refused before they run (`tool_not_allowed` / `url_not_allowed` trace events) and a task list only narrows the tool's own fetch policy | built (M3) |
-| Task suites, graders, eval runner | programmatic trajectory graders; oracle and heuristic baselines | M4 |
+| Task suites, graders, eval runner | programmatic trajectory graders; oracle and heuristic baselines; HotpotQA loader | built (M4; milestone review pending) |
 | Local LLM policy, record/replay | live runs on the local model; cassettes replay in CI | M5 |
 | Fault injection, ablations | tool errors, timeouts, malformed output, prompt injection | M6 |
 
@@ -168,8 +169,8 @@ version 1 still reads), the retry seed, the step timeout and every budget limit,
 show` prints it as the run's `config:` line. Traces written before
 2026-11-24 have no such event (`config: not recorded`). An accepted answer
 is an `answer_accepted` event on its step (with claim and citation counts).
-`agentic_research.trace.require_citations_verified` is the gate the M4
-scorer will apply: it takes only traces with exactly one leading
+`agentic_research.trace.require_citations_verified` is the gate the eval
+runner applies: it takes only traces with exactly one leading
 `run_config` whose verifier is `citations`, and whose answered runs carry
 that acceptance on the last step; anything else is refused with a reason
 code. It checks how the run was configured and recorded, not that the
@@ -421,6 +422,16 @@ ruff check . && ruff format --check . && mypy
 pytest -m "not slow" --cov
 ```
 
+To reproduce the CI environment from the lock (uv required):
+
+```bash
+uv sync --frozen --extra dev
+uv run --frozen --no-sync ruff check .
+uv run --frozen --no-sync ruff format --check .
+uv run --frozen --no-sync mypy
+uv run --frozen --no-sync pytest -m "not slow" --cov
+```
+
 The fast suite blocks network access, so it never calls a model.
 
 - [Project spec](PROJECT_SPEC.md)
@@ -431,7 +442,9 @@ The fast suite blocks network access, so it never calls a model.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). `tests/hotpot_official.py` is a reference copy
+MIT, see [LICENSE](LICENSE). The hand-authored fixture text in `tasks/v1/`
+(corpus documents and fixture pages) is licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). `tests/hotpot_official.py` is a reference copy
 of the official HotpotQA answer metrics (Apache License 2.0, see its header),
 used only by the parity tests. The HotpotQA question IDs in
 [evals/data/](evals/data/README.md) refer to HotpotQA (Yang et al., 2018),

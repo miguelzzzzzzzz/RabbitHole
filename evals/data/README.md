@@ -72,7 +72,8 @@ both are absent, and keeps all other oracle requirements. Without
 injection tasks, as in `tasks/v1`.
 
 The `hotpotqa` job in [.github/workflows/ci.yml](../../.github/workflows/ci.yml)
-runs this check on Python 3.11 and 3.13. It caches the downloaded data under a
+runs this check on Python 3.11 and 3.13, installing with
+`uv sync --frozen --extra hotpot`. It caches the downloaded data under a
 key that includes the pinned revision and sha256, and verifies the data on
 every run, cached or not. A download or checksum failure fails the job.
 

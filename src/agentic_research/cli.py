@@ -384,7 +384,7 @@ def _run(args: argparse.Namespace) -> int:
 
 
 def _eval(args: argparse.Namespace) -> int:
-    """``arp eval``: run and grade a suite (first slice: oracle only).
+    """``arp eval``: run and grade a suite in oracle or heuristic mode.
 
     Exit 0 when every task was scored and completed, 1 when a task was
     flagged by a gate or not completed, 2 when the eval cannot start (no

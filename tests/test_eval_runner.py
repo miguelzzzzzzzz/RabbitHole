@@ -28,7 +28,7 @@ from agentic_research.cli import main
 from agentic_research.eval import load_suite
 from agentic_research.eval import runner as runner_module
 from agentic_research.eval.runner import EvalLaunchError, run_eval
-from agentic_research.trace.schema import RUN_CONFIG_EVENT, Trace
+from agentic_research.trace.schema import FETCH_CONFIG_EVENT, RUN_CONFIG_EVENT, Trace
 from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID, SUITE_V1, build_index
 
 
@@ -461,3 +461,111 @@ def test_an_unwritable_report_path_is_an_error(
     blocker.write_text("x", encoding="utf-8")
     assert _eval(index_dir, blocker / "report.json", "--split", "dev") == 2
     assert "cannot write report" in capsys.readouterr().err
+
+
+_CORPUS_PIN_CASES: list[tuple[str, dict[str, Any] | None, str, str]] = [
+    ("fetch", {"live": True}, "live_fetch", "fetch_config.live"),
+    ("fetch", None, "no_fetch_config", "no fetch_config"),
+    (
+        "fetch",
+        {"pages_sha256": None, "fixtures_sha256": "a" * 64},
+        "unpinned_corpus",
+        "no pages_sha256",
+    ),
+    ("fetch", {"pages_sha256": "b" * 64}, "corpus_mismatch", "pages_sha256"),
+    (
+        "corpus",
+        {
+            "index_fingerprint": None,
+            "index_format_version": None,
+            "index_fingerprint_scheme": None,
+            "index_file_sha256": None,
+        },
+        "unpinned_corpus",
+        "no index_fingerprint",
+    ),
+    (
+        "corpus",
+        {"index_fingerprint_scheme": 1, "index_file_sha256": None},
+        "unpinned_corpus",
+        "index_fingerprint_scheme",
+    ),
+    (
+        "corpus",
+        {"index_fingerprint_scheme": None, "index_file_sha256": None},
+        "unpinned_corpus",
+        "index_fingerprint_scheme",
+    ),
+    (
+        "corpus",
+        {"engine_commit": None, "engine_url": None, "engine_unknown_reason": "dir_info"},
+        "unpinned_corpus",
+        "dir_info",
+    ),
+    ("corpus", {"engine_version": "0.0.0"}, "corpus_mismatch", "CitationNeeded version"),
+    ("corpus", {"engine_commit": "c" * 40}, "corpus_mismatch", "CitationNeeded commit"),
+    (
+        "corpus",
+        {"engine_url": "https://example.org/another-engine"},
+        "corpus_mismatch",
+        "CitationNeeded url",
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("target", "changes", "code", "message"),
+    _CORPUS_PIN_CASES,
+    ids=[
+        "live-fetch",
+        "missing-fetch-config",
+        "legacy-pages-pin",
+        "other-pages",
+        "no-fingerprint",
+        "old-fingerprint-scheme",
+        "missing-fingerprint-scheme",
+        "unknown-engine-commit",
+        "other-engine-version",
+        "other-engine-commit",
+        "other-engine-url",
+    ],
+)
+def test_runner_flags_only_the_trace_with_a_bad_corpus_pin(
+    index_dir: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    target: str,
+    changes: dict[str, Any] | None,
+    code: str,
+    message: str,
+) -> None:
+    def edit(traced: TracedRun) -> Trace:
+        name = FETCH_CONFIG_EVENT if target == "fetch" else RUN_CONFIG_EVENT
+        assert any(e.name == name for e in traced.trace.run.events)
+        events: list[Any] = []
+        for event in traced.trace.run.events:
+            if event.name != name:
+                events.append(event)
+            elif changes is not None:
+                attributes: dict[str, Any] = json.loads(json.dumps(dict(event.attributes)))
+                if target == "corpus":
+                    attributes["corpus"].update(changes)
+                else:
+                    attributes.update(changes)
+                events.append(event.model_copy(update={"attributes": attributes}))
+        return _with_run_events(traced.trace, events)
+
+    task_id = "lookup-velmora-span"
+    _edit_traces(monkeypatch, edit, only=f"eval-oracle-{task_id}")
+    out = tmp_path / "report.json"
+    assert _eval(index_dir, out, "--split", "dev") == 1
+    report = _report(out)
+    assert (report["n_scored"], report["n_flagged"], report["n_completed"]) == (11, 1, 11)
+    [flagged] = report["flagged"]
+    assert flagged["task_id"] == task_id
+    assert flagged["gate_refusal"] == code
+    assert message in flagged["message"]
+    assert task_id not in {row["task_id"] for row in report["tasks"]}
+    assert report["aggregates"]["n_scored"] == 11
+    assert report["aggregates"]["n_flagged"] == 1
+    assert report["headline_eligible"] is False

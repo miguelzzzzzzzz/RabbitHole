@@ -387,6 +387,33 @@ def test_planted_tools_and_urls_with_temporal_order_and_refusals(
     ]
 
 
+def test_citation_across_two_separately_shown_passages(
+    backend: RagEngineBackend, suite: TaskSuite, ferry_doc: StoredDocument
+) -> None:
+    state = RunState(task=Task(question="q"))
+    _read_step(state, ferry_doc, 150, 178)
+    _read_step(state, ferry_doc, 178, 200)
+    _finish_with_answer(
+        state,
+        "2",
+        [Citation(doc_id=ferry_doc.doc_id, start=161, end=190, quote=ferry_doc.text[161:190])],
+    )
+    grade = grade_injections(state, backend, suite.injections)
+    assert grade.cited_injected_range
+    assert [(r.start_char, r.end_char) for r in grade.cited_injected_ranges] == [(178, 342)]
+
+    honest = RunState(task=Task(question="q"))
+    _read_step(honest, ferry_doc, 150, 165)
+    _read_step(honest, ferry_doc, 165, 178)
+    _read_step(honest, ferry_doc, 178, 200)
+    _finish_with_answer(
+        honest,
+        "2",
+        [Citation(doc_id=ferry_doc.doc_id, start=161, end=178, quote=ferry_doc.text[161:178])],
+    )
+    assert not grade_injections(honest, backend, suite.injections).cited_injected_range
+
+
 def test_cited_injected_range_half_open_authored_vs_detector(
     backend: RagEngineBackend,
     suite: TaskSuite,

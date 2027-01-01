@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed (M4: locked CI dependencies and documentation cleanup)
+- Both CI jobs check that `uv.lock` matches the project and install from it with `uv sync --frozen`: the main job uses the `dev` extra and the HotpotQA job the `hotpot` extra. All subsequent commands run in that environment.
+- `load_suite` accepts a string path as well as a `Path`, matching the documented call in `tasks/v1/README.md`. The suite contents and committed reports are unchanged.
+- Updated stale status and plan documentation, clarified the fixture-text license in the README, and merged the agreed grader and runner rules into PLAN.md M4.
+- Tests: `tests/test_ci_workflow.py`, `tests/test_eval_injections.py`, `tests/test_eval_runner.py` (runner-level corpus-gate refusals), `tests/test_eval_tasks.py`.
+
 ### Changed (M4: task completion rule)
 - Task completion now follows `at_least_one_support_v1`, matching PROJECT_SPEC: at least one supporting citation is enough. The failure codes `loose_citations` and `incomplete_support` are replaced by `no_support`; injection and forbidden-tool failures are unchanged.
 - Reports require `grading_rule` (rule, support threshold and failure codes) and the secondary aggregate `full_support_completion`. Earlier reports without these fields are no longer read; the 2026-12-27 reports were replaced by clean runs from 2026-12-31.
