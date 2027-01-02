@@ -318,6 +318,9 @@ well as OpenTelemetry and any vector DB server.
      `gold.evidence` (doc_id + char span + expected quote), `gold.tools`
      (`required`, `acceptable_sets`, `forbidden`, `expected_first`),
      `gold.min_calls`, optional `budgets`, and optional `faults`.
+   - Version 2 (2027-01-02): `tasks/v2/` revises this suite for new evaluations
+     (`corpus_id=rabbithole-tasks-v2`), with the same license and task IDs; see
+     [tasks/v2/README.md](tasks/v2/README.md). `tasks/v1/` remains unchanged.
    - Labeling: authored by hand. A test asserts that every gold span resolves
      to its expected quote and that every task validates against the schema.
      Suite version and sha256 go into every report. The final task count is

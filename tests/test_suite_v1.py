@@ -1,9 +1,9 @@
-"""The committed suite ``tasks/v1`` (M4): it loads, fits its corpus, and its labels hold.
+"""The committed suites ``tasks/v1`` and ``tasks/v2``: they load and their labels hold.
 
 PLAN M4 acceptance: every task validates and every gold evidence span resolves
 to its expected quote. The suite is checked against a CitationNeeded format-2
-index built from ``tasks/v1/corpus`` (the corpus the runs use), the research
-registry with ``fetch_url`` over ``tasks/v1/pages.json``, and the pages bound
+index built from each suite's ``corpus`` (the corpus the runs use), the research
+registry with ``fetch_url`` over its ``pages.json``, and the pages bound
 to their indexed documents. The label checks below catch hand-labelling
 slips the schema cannot see (an answer the evidence does not state, a
 question that gives its answer away, a question URL the task may not fetch).
@@ -42,7 +42,7 @@ from agentic_research.guardrails import detect_injection
 from agentic_research.tools.builtin import research_registry
 from agentic_research.tools.fetch import FetchUrlTool, load_fixture_pages, load_page_manifest
 from agentic_research.tools.pages import bind_page_documents
-from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID, FIXTURE_PAGES, SUITE_V1, build_index
+from rag_index import SUITE_V1, build_index
 
 #: Every category but ``fault`` (fault specs arrive in M6) needs this many tasks.
 MIN_PER_CATEGORY = 3
@@ -51,30 +51,36 @@ _URL = re.compile(r"https?://\S+[^\s.,;:?!)]")
 _NUMBER = re.compile(r"\d[\d,]*")
 
 
-@pytest.fixture(scope="module")
-def suite() -> TaskSuite:
-    return load_suite(SUITE_V1)
+@pytest.fixture(scope="module", params=["v1", "v2"])
+def suite_root(request: pytest.FixtureRequest) -> Path:
+    return SUITE_V1.parent / str(request.param)
 
 
 @pytest.fixture(scope="module")
-def backend(tmp_path_factory: pytest.TempPathFactory) -> RagEngineBackend:
-    index = build_index(FIXTURE_CORPUS, tmp_path_factory.mktemp("v1") / "index", FIXTURE_CORPUS_ID)
-    return RagEngineBackend(index, corpus_id=FIXTURE_CORPUS_ID)
+def suite(suite_root: Path) -> TaskSuite:
+    return load_suite(suite_root)
 
 
 @pytest.fixture(scope="module")
-def pages(backend: RagEngineBackend) -> dict[str, StoredDocument]:
-    return dict(bind_page_documents(load_page_manifest(FIXTURE_PAGES), backend))
+def backend(suite: TaskSuite, tmp_path_factory: pytest.TempPathFactory) -> RagEngineBackend:
+    index = build_index(
+        suite.root / "corpus", tmp_path_factory.mktemp(suite.name) / "index", suite.corpus_id
+    )
+    return RagEngineBackend(index, corpus_id=suite.corpus_id)
 
 
-def test_the_suite_layout_keeps_corpus_and_pages_next_to_the_tasks() -> None:
-    assert FIXTURE_CORPUS.parent == SUITE_V1 == FIXTURE_PAGES
-    assert (SUITE_V1 / "pages.json").is_file() and (SUITE_V1 / "corpus").is_dir()
+@pytest.fixture(scope="module")
+def pages(suite: TaskSuite, backend: RagEngineBackend) -> dict[str, StoredDocument]:
+    return dict(bind_page_documents(load_page_manifest(suite.root), backend))
+
+
+def test_the_suite_layout_keeps_corpus_and_pages_next_to_the_tasks(suite: TaskSuite) -> None:
+    assert (suite.root / "pages.json").is_file() and (suite.root / "corpus").is_dir()
+    assert suite.name == suite.root.name
+    assert suite.corpus_id == f"rabbithole-tasks-{suite.name}"
 
 
 def test_the_suite_loads_with_every_category_in_both_splits(suite: TaskSuite) -> None:
-    assert suite.name == "v1"
-    assert suite.corpus_id == FIXTURE_CORPUS_ID
     counts = Counter(task.category for task in suite.tasks)
     assert TaskCategory.FAULT not in counts
     short = {c.value: counts[c] for c in SCORED if counts[c] < MIN_PER_CATEGORY}
@@ -86,8 +92,8 @@ def test_the_suite_loads_with_every_category_in_both_splits(suite: TaskSuite) ->
 
 def test_the_sha256_covers_the_corpus_and_pages(suite: TaskSuite, tmp_path: Path) -> None:
     # The suite hash pins the documents and pages its labels were written against.
-    copy = tmp_path / "v1"
-    shutil.copytree(SUITE_V1, copy)
+    copy = tmp_path / suite.name
+    shutil.copytree(suite.root, copy)
     assert load_suite(copy).sha256 == suite.sha256
     page = copy / "corpus" / "places" / "harrow-vale.md"
     page.write_text(page.read_text(encoding="utf-8") + "\n", encoding="utf-8")
@@ -97,7 +103,7 @@ def test_the_sha256_covers_the_corpus_and_pages(suite: TaskSuite, tmp_path: Path
 def test_the_suite_is_valid_against_its_index_tools_and_pages(
     suite: TaskSuite, backend: RagEngineBackend, pages: dict[str, StoredDocument]
 ) -> None:
-    registry = research_registry(backend, fetch=FetchUrlTool(load_fixture_pages(FIXTURE_PAGES)))
+    registry = research_registry(backend, fetch=FetchUrlTool(load_fixture_pages(suite.root)))
     assert check_suite(suite, backend, registry.names, pages) == ()
     require_valid_suite(suite, backend, registry.names, pages)
     assert len(pages) == 3

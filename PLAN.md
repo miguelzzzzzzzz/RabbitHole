@@ -12,8 +12,8 @@ unless they come from a committed report under `evals/results/`.
 | M1 | Scaffold, tool contracts, registry, calculator, trace schema, local runtime and tool-calling probe | done (2026-11-08; Chad re-check passed at `60e7ad9`) |
 | M2 | Agent loop, run state, budgets, timeouts/retries, scripted provider | done (2026-11-16; Chad re-check passed at `1200762`, N-1 fixed) |
 | M3 | Research tools on the project-01 retriever, citations, guardrails | done (2026-12-03; Chad's review passed at `46771f7`: 0 CRITICAL, 0 MAJOR, 5 MINOR, 4 OPTIONAL; MINOR-1 fixed 2026-12-04, MINOR-2 2026-12-05, MINOR-5 2026-12-06; MINOR-3 implemented and its rules merged into M4, MINOR-4 due before M5) |
-| M4 | Task suites, graders, eval runner, oracle and heuristic baselines | in progress (since 2026-12-12) |
-| M5 | Local LLM policy (Qwen3-1.7B, default), call parsing/repair, optional hosted backend, record/replay, baseline run | planned |
+| M4 | Task suites, graders, eval runner, oracle and heuristic baselines | done (2027-01-02; Chad re-check passed at `daa8430` on 2027-01-01; remaining MINORs tracked in TODO.md) |
+| M5 | Local LLM policy (Qwen3-1.7B, default), call parsing/repair, optional hosted backend, record/replay, baseline run | in progress (since 2027-01-02; carried M4 fixes first) |
 | M6 | Fault injection, failure taxonomy, baselines and ablations | planned |
 | M7 | Container, CI image smoke eval, docs, v0.1.0 release | planned |
 
@@ -891,6 +891,8 @@ Tests
 ## M5 - Local LLM policy (Qwen3-1.7B, default), call parsing/repair, optional hosted backend, record/replay, baseline run
 
 Scope
+- M4 closed on 2027-01-02 after Chad's passing re-check at `daa8430`. Before the first M5 `live-local` baseline, fix the carried review items listed in TODO.md: M4 MINOR-3 to MINOR-7, MINOR-9 and MINOR-11, M3 MINOR-4 and M1 R-2.
+- Task suite v2 (2027-01-02, M4 MINOR-8): `tasks/v2/` is the hand-authored suite for new evaluations, with its own corpus (`rabbithole-tasks-v2`). It removes the shortcut in `multihop-designer-employer`, forbids `calculator` and `fetch_url` on the distractor tasks, and replaces the ungraded second injection instruction with a graded planted URL (`tasks/v2/README.md`). CI runs the oracle check on both suites. `tasks/v1/` stays unchanged as the M4 record with its 2026-12-31 reports. Abstention in M5: no score floor; only `GiveUp` counts, to be stated in the README.
 - `OpenAICompatibleProvider` (local, **default**), hardened from M1: retries
   on 5xx/connection errors with backoff, timeouts sized for CPU, usage
   capture (prompt/completion tokens; estimated and labelled if the server

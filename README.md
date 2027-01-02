@@ -8,7 +8,7 @@ versioned JSONL traces, and programmatic trajectory evals. The default policy
 model is a small local model (Qwen3-1.7B, quantized, on CPU); CI never calls a
 model.
 
-**Status:** M1 done (2026-11-08), M2 done (2026-11-16), M3 done (2026-12-03, research tools, citations and guardrails; review MINORs tracked in TODO.md); M4 in progress (task suites, graders and eval runner built, awaiting re-review before closing). Built so far: package scaffold and CI, typed
+**Status:** M1 done (2026-11-08), M2 done (2026-11-16), M3 done (2026-12-03, research tools, citations and guardrails; review MINORs tracked in TODO.md); M4 done (2027-01-02; task suites, graders and eval runner; review MINORs tracked in TODO.md); M5 in progress. Built so far: package scaffold and CI, typed
 tool contracts and a validating tool registry, the `calculator` tool, trace
 schema v2 (JSONL; the reader also accepts v1), `arp tools schema`, a pinned local model runtime
 (llama.cpp `llama-server` + Qwen3-1.7B Q4_K_M), `arp doctor` (memory
@@ -74,7 +74,7 @@ The agent is a hand-rolled loop (ADR-0001), not a framework. Planned shape
 | Citations | `FinalAnswer.claims` with `Citation`s (`doc_id`, `start`, `end`, `quote`, optional `content_hash`); `CitationVerifier` rejects `no_citation`, `invalid_citation` (unknown doc, offsets, quote), `stale_source` and `ungrounded_citation` with repair feedback (no entailment check: "verified" is not "correct"; correctness is graded in M4); `evidence_dropped_truncated` trace events with a `reason` | built (M3) |
 | `fetch_url` | fixture page map by URL; stdlib HTML-to-text with offsets, paged in 1500-char slices; live HTTP only with `ARP_ALLOW_LIVE_FETCH=true` and an exact-host allowlist (ports 80/443 unless an entry names one; `trust_env=False`; no redirects followed, size and content-type limits); never opens a socket otherwise (tested) | built (M3; in `arp run` via `--pages DIR` / `ARP_ALLOW_LIVE_FETCH`, `--allow-url`; fixture pages citable over an index via `arp pages build`, live pages never) |
 | Guardrails | tool observations wrapped in an untrusted-data envelope in LLM prompts (seed-derived id in both tags; tags inside the content escaped, including zero-width-padded and fullwidth ones); conservative pattern-based injection detector: `injection_flagged` trace events and flagged evidence spans with injected ranges in document offsets (records only; it will miss obfuscated text); per-task tool and `fetch_url` URL allowlists (`Task.allowed_tools` / `allowed_urls`, `arp run --allow-tool` / `--allow-url`): calls outside them are refused before they run (`tool_not_allowed` / `url_not_allowed` trace events) and a task list only narrows the tool's own fetch policy | built (M3) |
-| Task suites, graders, eval runner | programmatic trajectory graders; oracle and heuristic baselines; HotpotQA loader | built (M4; milestone review pending) |
+| Task suites, graders, eval runner | programmatic trajectory graders; oracle and heuristic baselines; HotpotQA loader | built (M4) |
 | Local LLM policy, record/replay | live runs on the local model; cassettes replay in CI | M5 |
 | Fault injection, ablations | tool errors, timeouts, malformed output, prompt injection | M6 |
 
@@ -212,7 +212,7 @@ they are not a claim that tool calls are 100% reliable (that comes from
 parse-failure counts over M2+ runs).
 
 Graders are deterministic programs over the run result, its trace and the
-gold labels; no model grades anything. Written so far (M4, in progress):
+gold labels; no model grades anything. Written in M4:
 the answer grader `agentic_research.eval.answers` (HotpotQA EM/F1, checked
 against the official script's functions; numeric tolerance; set match;
 abstention, where only a run that gave up counts) and the task schema and
@@ -222,7 +222,9 @@ corpus path and offset, gold tools, `min_calls`, budgets and allowlists;
 The hand-authored suite `tasks/v1/` (26 fictional tasks over the
 `tasks/v1/corpus/` corpus and fixture pages, 12 dev and 14 test, every
 category but `fault` in both splits; see [tasks/v1/README.md](tasks/v1/README.md))
-is checked by `tests/test_suite_v1.py`. The citation, tool-selection,
+is checked by `tests/test_suite_v1.py`. The current suite for new evaluations is
+[tasks/v2/](tasks/v2/README.md), a revised copy with the same task IDs and its own
+corpus; `tasks/v1/` is kept unchanged as the M4 record. The citation, tool-selection,
 injection and composite graders are written. The runner,
 `arp eval --suite DIR --mode oracle --split dev|test|all --index DIR`, runs
 every task of the split through a real `AgentLoop` with an oracle trajectory
@@ -442,7 +444,7 @@ The fast suite blocks network access, so it never calls a model.
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The hand-authored fixture text in `tasks/v1/`
+MIT, see [LICENSE](LICENSE). The hand-authored fixture text in `tasks/v1/` and `tasks/v2/`
 (corpus documents and fixture pages) is licensed under
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). `tests/hotpot_official.py` is a reference copy
 of the official HotpotQA answer metrics (Apache License 2.0, see its header),

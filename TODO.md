@@ -134,7 +134,7 @@ Short-horizon task list. Milestones and acceptance criteria live in `PLAN.md`.
 - [x] OPT-3 (M4 decision, 2026-12-14): keep the page docs in the default corpus and report injection flags on non-injection tasks (see M4 below)
 - [ ] OPT-4: pin the k=10 omission-marker layout the fixture produces in `tests/test_evidence.py`
 
-## M4 - Task suites, graders, eval runner, oracle and heuristic baselines (in progress)
+## M4 - Task suites, graders, eval runner, oracle and heuristic baselines (done 2027-01-02)
 - [x] Answer grader (2026-12-12, `agentic_research.eval.answers`): official HotpotQA `normalize_answer` / EM / F1 (yes/no/noanswer rule), parity with a reference copy of `hotpot_evaluate_v1.py` (`tests/hotpot_official.py`, Apache-2.0, pinned commit) on a prediction fixture and generated text; gold kinds `text` (aliases), `number` (exact `Decimal`, inclusive `abs_tol`, exactly one number in the prediction), `list` (set match), `abstain` (only `abstained` counts); `answered_when_unanswerable` / `abstained_when_answerable` on every grade
 - [x] Task schema and suite loader (2026-12-13, `agentic_research.eval.tasks`): `TaskSpec`/`Gold`/`GoldSpan`/`GoldTools`, `load_suite` (`suite.yaml` + `dev.yaml`/`test.yaml`, duplicate-key-safe YAML, suite sha256 over every file), `check_suite` (corpus, registered tools, every gold span resolves to its quote in the stored text, page evidence passes `allowed_urls`, `fetch` tasks have page evidence); `fault` tasks refused until M6
 - [x] Schema test over the committed suite (2026-12-14, `tests/test_suite_v1.py`): `load_suite("tasks/v1")` + `require_valid_suite` against an index of `tasks/v1/corpus`, the research registry with `fetch_url` and the bound pages; plus label checks (evidence states every non-computed answer, no question holds its answer, gold answers grade correct in their own words, question URLs are allowed, every page is evidence, the `min_calls` rule) and the OPT-3 premise (an unanswerable task's search surfaces the injection page)
@@ -170,12 +170,20 @@ Short-horizon task list. Milestones and acceptance criteria live in `PLAN.md`.
 - [ ] M4 review MINOR-5: report verifier rejections alongside citation validity and groundedness, or label those metrics as accepted-answer only.
 - [ ] M4 review MINOR-6: add Wilson intervals and an abstain-everything baseline, or amend the spec.
 - [ ] M4 review MINOR-7: heuristic skips non-heading first segments; calculator route always ends in abstention.
-- [ ] M4 review MINOR-8: new task suite version without the multi-hop shortcut, with forbidden tools and the second injection either graded or removed.
+- [x] M4 review MINOR-8: new task suite version without the multi-hop shortcut, with forbidden tools and the second injection either graded or removed (2027-01-02, `tasks/v2/`; `tests/test_suite_v2.py`; `tasks/v1/` unchanged as the M4 record).
 - [ ] M4 review MINOR-9: fixed default step and repair budgets for all tasks and modes.
 - [ ] M4 review MINOR-10: runner input handling (YAML keys, empty splits, missing injections, enclosing git repositories).
 - [ ] M4 review MINOR-11: reject the reverse `model_free` mismatch.
-- [ ] Chad's re-check of the M4 review fixes; close M4 only after it passes.
+- [x] Chad's re-check of the M4 review fixes; close M4 only after it passes (passed 2027-01-01 at `daa8430`: 0 CRITICAL, 0 MAJOR; M4 closed 2027-01-02).
 - [x] OPT-3 decision (2026-12-14): the injection page stays in the default corpus (one corpus pin, pages citable); the runner reports injection flags for every category and a flag on a non-injection task is not a failure by itself (`tasks/v1/README.md`, ADR-0007 note)
+
+## M5 - Local LLM policy, call parsing/repair, optional hosted backend, record/replay, baseline run (in progress)
+- [ ] Before the first `live-local` baseline: the open M4 review MINOR-3 to MINOR-7, MINOR-9 and MINOR-11 above, M3 MINOR-4 and M1 R-2
+- [ ] OpenAICompatibleProvider retries, timeouts, usage capture, runaway guard and per-run memory preflight
+- [ ] LLMPolicy with versioned prompts, tool-call parsing and repair, and the no-gold-leak check
+- [ ] Optional hosted backend (mocked tests only) and record/replay
+- [ ] Abstention: no score floor, only `GiveUp` counts; say so in the README
+- [ ] Timing pilot on the `dev` split and first `live-local` baseline on `tasks/v2`
 
 ## Later (from M1)
 - [ ] M5: wire `ARP_TOOL_FORMAT` from env into the agent loop (OPT-3; currently only in `.env.example`)

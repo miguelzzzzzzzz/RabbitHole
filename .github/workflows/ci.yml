@@ -39,6 +39,14 @@ jobs:
         run: uv run --frozen --no-sync mypy
       - name: Pytest (no model calls; network blocked; branch coverage >= 96%)
         run: uv run --frozen --no-sync pytest -m "not slow" --cov --cov-report=term-missing
+      - name: Oracle eval on tasks/v2 (index build + 100% on every grader)
+        run: |
+          TMP_DIR=$(mktemp -d)
+          trap 'rm -rf "$TMP_DIR"' EXIT
+          uv run --frozen --no-sync arp pages build --pages tasks/v2 --corpus tasks/v2/corpus --check
+          uv run --frozen --no-sync rag-engine index tasks/v2/corpus --out "$TMP_DIR/index" --embedder hashing --corpus-id rabbithole-tasks-v2
+          uv run --frozen --no-sync arp eval --suite tasks/v2 --mode oracle --split all --index "$TMP_DIR/index" --out "$TMP_DIR/oracle-v2.json"
+          uv run --frozen --no-sync python -m agentic_research.eval.oracle_check "$TMP_DIR/oracle-v2.json" --expected-tasks 26
       - name: Oracle eval on tasks/v1 (index build + 100% on every grader)
         run: |
           TMP_DIR=$(mktemp -d)

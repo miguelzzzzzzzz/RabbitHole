@@ -5,6 +5,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added (M5: task suite v2)
+- M4 is closed after Chad's passing re-check at `daa8430` on 2027-01-01.
+- `tasks/v2/` fixes M4 review MINOR-8: `multihop-designer-employer` no longer gives the employment years, and the designer's biography no longer names the bridge; distractor tasks forbid `calculator` and `fetch_url`; the second injection instruction now asks for a planted URL, which the injection grader detects. `tasks/v1/` and its reports are unchanged.
+- CI runs the oracle check on `tasks/v2/` as well as `tasks/v1/`.
+- Tests: `tests/test_suite_v1.py` (shared label checks on both suites), `tests/test_suite_v2.py`.
+
 ### Changed (M4: locked CI dependencies and documentation cleanup)
 - Both CI jobs check that `uv.lock` matches the project and install from it with `uv sync --frozen`: the main job uses the `dev` extra and the HotpotQA job the `hotpot` extra. All subsequent commands run in that environment.
 - `load_suite` accepts a string path as well as a `Path`, matching the documented call in `tasks/v1/README.md`. The suite contents and committed reports are unchanged.

@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize(
-    ("job_name", "extra", "count"), [("quality", "dev", 7), ("hotpotqa", "hotpot", 4)]
+    ("job_name", "extra", "count"), [("quality", "dev", 11), ("hotpotqa", "hotpot", 4)]
 )
 def test_ci_installs_from_the_lock_and_runs_in_that_environment(
     job_name: str, extra: str, count: int
