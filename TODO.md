@@ -171,6 +171,7 @@ Short-horizon task list. Milestones and acceptance criteria live in `PLAN.md`.
 - [ ] M4 review MINOR-6: add Wilson intervals and an abstain-everything baseline, or amend the spec.
 - [ ] M4 review MINOR-7: heuristic skips non-heading first segments; calculator route always ends in abstention.
 - [x] M4 review MINOR-8: new task suite version without the multi-hop shortcut, with forbidden tools and the second injection either graded or removed (2027-01-02, `tasks/v2/`; `tests/test_suite_v2.py`; `tasks/v1/` unchanged as the M4 record).
+- [x] Published `tasks/v2` oracle and heuristic baselines (2027-01-02, `evals/results/v2-oracle-20270102.json`, `evals/results/v2-heuristic-20270102.json`, README, PROJECT_SPEC.md).
 - [ ] M4 review MINOR-9: fixed default step and repair budgets for all tasks and modes.
 - [ ] M4 review MINOR-10: runner input handling (YAML keys, empty splits, missing injections, enclosing git repositories).
 - [ ] M4 review MINOR-11: reject the reverse `model_free` mismatch.

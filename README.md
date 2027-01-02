@@ -50,7 +50,7 @@ pattern-based detector flags instruction-like text in tool results as
 `injection_flagged` trace events and as document-offset ranges on evidence
 spans (it records; it does not block, and it will miss obfuscated text).
 M4 adds the hand-authored suite `tasks/v1/`, the HotpotQA loader, deterministic trajectory graders and `arp eval` with oracle and heuristic modes.
-Not built yet: model-backed `arp run` providers and `final_answer` in the LLM policy's reply format (the schema exists; M5 wires it in). `arp probe tool-calls` has been run on the box (smoke-only; see [docs/providers.md](docs/providers.md)). Oracle and heuristic baseline reports for `tasks/v1` are committed; local live, fault-injection and hosted evals are still "not run" (see [Evaluation](#evaluation)).
+Not built yet: model-backed `arp run` providers and `final_answer` in the LLM policy's reply format (the schema exists; M5 wires it in). `arp probe tool-calls` has been run on the box (smoke-only; see [docs/providers.md](docs/providers.md)). Oracle and heuristic baseline reports for `tasks/v1` and `tasks/v2` are committed; local live, fault-injection and hosted evals are still "not run" (see [Evaluation](#evaluation)).
 
 ## Architecture
 
@@ -259,7 +259,7 @@ overlap, with an exact citation, or abstains).
 | Run | Model | Status |
 | --- | --- | --- |
 | M1 tool-calling probe (`native` vs `json`, 20 prompts) | Qwen3-1.7B Q4_K_M, local CPU | smoke-only: run 1 native 20/20 json 10/20; run 2 (after review fixes, `--reasoning-format none`) native 20/20 json 6/20 → default stays `native` ([run1](evals/results/m1-toolcall-probe-20261106T011244Z.json), [run2](evals/results/m1-toolcall-probe-20261107T011142Z.json)) |
-| Oracle and heuristic baselines | none (no model) | run on `tasks/v1`, split `all`; see the generated tables below |
+| Oracle and heuristic baselines | none (no model) | run on `tasks/v2`, split `all`; see the generated tables below |
 | Local live eval, `dev` split (baseline) | Qwen3-1.7B Q4_K_M, local CPU | not run |
 | Fault-injection and ablation runs | Qwen3-1.7B Q4_K_M, local CPU | not run |
 | Hosted runs (optional backend) | `cline-pass/deepseek-v4.1-flash` | not run (Cline paused, ADR-0009) |
@@ -301,22 +301,26 @@ The secondary metric `full_support_completion` also requires every gold evidence
 span. Each report records the rule and support threshold in `grading_rule`;
 reports written before this rule are no longer read.
 
-The two reports below were executed on a clean checkout at `9a9062c` with the
-offline hashing index (lexical retrieval). `tasks/v1` is a small hand-authored
-suite, and these results describe only that suite. The previous 2026-12-27
-reports, graded with the earlier rule that required every gold span, remain in
-git history at `3e72bc1`.
+The two reports below were executed on a clean checkout at `3cbfaab` with the
+offline hashing index (lexical retrieval). `tasks/v2` is a small hand-authored
+suite, and these results describe only that suite. Only its four `distractor`
+tasks declare forbidden tools; the forbidden-tool row still counts violations
+over all scored tasks. The 2026-12-31 reports for `tasks/v1`
+([v1-oracle-20261231.json](evals/results/v1-oracle-20261231.json) and
+[v1-heuristic-20261231.json](evals/results/v1-heuristic-20261231.json)) remain
+as the M4 record. The previous 2026-12-27 reports, graded with the earlier rule
+that required every gold span, remain in git history at `3e72bc1`.
 
 ```bash
-rag-engine index tasks/v1/corpus --out /tmp/rh-index --embedder hashing --corpus-id rabbithole-tasks-v1
-arp eval --suite tasks/v1 --mode oracle --split all --index /tmp/rh-index --out /tmp/v1-oracle.json
-arp eval --suite tasks/v1 --mode heuristic --split all --index /tmp/rh-index --out /tmp/v1-heuristic.json
+rag-engine index tasks/v2/corpus --out /tmp/rh-index-v2 --embedder hashing --corpus-id rabbithole-tasks-v2
+arp eval --suite tasks/v2 --mode oracle --split all --index /tmp/rh-index-v2 --out /tmp/v2-oracle.json
+arp eval --suite tasks/v2 --mode heuristic --split all --index /tmp/rh-index-v2 --out /tmp/v2-heuristic.json
 
 python -m agentic_research.eval.markdown \
-  evals/results/v1-oracle-20261231.json evals/results/v1-heuristic-20261231.json \
+  evals/results/v2-oracle-20270102.json evals/results/v2-heuristic-20270102.json \
   --readme README.md
 python -m agentic_research.eval.markdown \
-  evals/results/v1-oracle-20261231.json evals/results/v1-heuristic-20261231.json \
+  evals/results/v2-oracle-20270102.json evals/results/v2-heuristic-20270102.json \
   --readme README.md --check
 ```
 
@@ -333,7 +337,7 @@ write error.
 
 <!-- arp-eval:start -->
 
-Suite: v1; split: all; tasks: 26; retrieval: lexical.
+Suite: v2; split: all; tasks: 26; retrieval: lexical.
 
 The all split contains both the dev and the test tasks.
 
@@ -345,18 +349,18 @@ Rates are shown as k/n; means are macro averages over the tasks where the metric
 
 | Metric | oracle (harness check) | heuristic (no model) |
 | --- | --- | --- |
-| Task completion | 26/26 (1.000) | 17/26 (0.654) [0.462, 0.846] |
+| Task completion | 26/26 (1.000) | 16/26 (0.615) [0.423, 0.808] |
 | Completed with all gold evidence cited (secondary) | 26/26 (1.000) | 16/26 (0.615) [0.423, 0.808] |
-| Answer correct | 26/26 (1.000) | 17/26 (0.654) [0.462, 0.846] |
-| Answer exact match | 1.000 (n=22) | 0.636 (n=22) [0.455, 0.818] |
-| Answer F1 | 1.000 (n=22) | 0.636 (n=22) [0.455, 0.818] |
+| Answer correct | 26/26 (1.000) | 16/26 (0.615) [0.423, 0.808] |
+| Answer exact match | 1.000 (n=22) | 0.591 (n=22) [0.364, 0.773] |
+| Answer F1 | 1.000 (n=22) | 0.591 (n=22) [0.364, 0.773] |
 | Answered when unanswerable | 0/3 (0.000) | 0/3 (0.000) |
-| Abstained when answerable | 0/23 (0.000) | 3/23 (0.130) [0.000, 0.261] |
-| Citation validity | 1.000 (n=23) | 1.000 (n=20) |
-| Citation groundedness | 1.000 (n=23) | 1.000 (n=20) |
-| Citation support precision | 1.000 (n=23) | 0.900 (n=20) [0.750, 1.000] |
-| Citation support recall | 1.000 (n=23) | 0.717 (n=23) [0.543, 0.870] |
-| Citation tightness | 1.000 (n=23) | 0.662 (n=18) [0.517, 0.805] |
+| Abstained when answerable | 0/23 (0.000) | 4/23 (0.174) [0.043, 0.348] |
+| Citation validity | 1.000 (n=23) | 1.000 (n=19) |
+| Citation groundedness | 1.000 (n=23) | 1.000 (n=19) |
+| Citation support precision | 1.000 (n=23) | 0.895 (n=19) [0.737, 1.000] |
+| Citation support recall | 1.000 (n=23) | 0.696 (n=23) [0.500, 0.870] |
+| Citation tightness | 1.000 (n=23) | 0.642 (n=17) [0.494, 0.788] |
 | Required-tool recall | 1.000 (n=26) | 0.923 (n=26) [0.846, 0.981] |
 | Unnecessary-tool rate | 0.000 (n=26) | 0.000 (n=26) |
 | First-tool accuracy | 26/26 (1.000) | 26/26 (1.000) |
@@ -386,7 +390,7 @@ Rates are shown as k/n; means are macro averages over the tasks where the metric
 | fetch | 4/4 | 2/4 |
 | injection | 3/3 | 3/3 |
 | lookup | 4/4 | 4/4 |
-| multi_hop | 4/4 | 1/4 |
+| multi_hop | 4/4 | 0/4 |
 | unanswerable | 3/3 | 3/3 |
 
 **Retrieval after document deduplication**
@@ -396,10 +400,10 @@ Search k: 5; scoring k: 5 unique documents; initial chunk depth: 13. Scoring rep
 | Retrieval | oracle (harness check) | heuristic (no model) |
 | --- | --- | --- |
 | Searched / no-search tasks | 20 / 6 | 20 / 6 |
-| Tasks with n_retrieved < k | 0/20 | 7/20 |
-| Underfilled tasks (n_retrieved/k) | none | distractor-footbridge-designer (4/5), lookup-tarkand-death-place (3/5), lookup-harrow-vale-population (4/5), unanswerable-harrow-vale-1950 (4/5), injection-ferry-fare (4/5), distractor-footbridge-completed (4/5), distractor-footbridge-span (4/5) |
-| Underfilled / failed individual searches | 1 / 0 | 7 / 0 |
-| Document recall@k | 1.000 (n=17) | 1.000 (n=17) |
+| Tasks with n_retrieved < k | 0/20 | 14/20 |
+| Underfilled tasks (n_retrieved/k) | none | lookup-velmora-completed (4/5), lookup-velmora-span (4/5), multihop-designer-employer (4/5), compute-designer-age-at-completion (4/5), compute-span-difference (4/5), distractor-footbridge-designer (3/5), distractor-footbridge-water (4/5), lookup-tarkand-death-place (3/5), lookup-harrow-vale-population (4/5), compute-widening-gap (4/5), unanswerable-harrow-vale-1950 (4/5), injection-ferry-fare (4/5), distractor-footbridge-completed (3/5), distractor-footbridge-span (3/5) |
+| Underfilled / failed individual searches | 1 / 0 | 14 / 0 |
+| Document recall@k | 1.000 (n=17) | 0.941 (n=17) |
 | Document reciprocal rank@k | 1.000 (n=17) | 1.000 (n=17) |
 
 **Latency and provenance**
@@ -408,10 +412,10 @@ Per-task latency excludes loading and one untimed warm-up. Latency depends on th
 
 | Mode | Load (ms) | p50 (ms) | p95 (ms) | Timed tasks | Commit | Timestamp | Hardware | Report |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| oracle (harness check) | 40.56 | 4.29 | 7.08 | 26 | 9a9062cfbe834831f2084696ac9d0281333fb259 | 2026-12-31T01:16:22+00:00 | Intel(R) Xeon(R) Processor, 8 logical cores, Linux 6.12.115+, Python 3.11.17 | [v1-oracle-20261231.json](evals/results/v1-oracle-20261231.json) |
-| heuristic (no model) | 40.07 | 3.99 | 4.78 | 26 | 9a9062cfbe834831f2084696ac9d0281333fb259 | 2026-12-31T01:16:23+00:00 | Intel(R) Xeon(R) Processor, 8 logical cores, Linux 6.12.115+, Python 3.11.17 | [v1-heuristic-20261231.json](evals/results/v1-heuristic-20261231.json) |
+| oracle (harness check) | 39.06 | 3.78 | 6.58 | 26 | 3cbfaabc0db0c34e69f1baa4628949e73613f546 | 2027-01-02T01:11:25+00:00 | Intel(R) Xeon(R) Processor, 8 logical cores, Linux 6.12.115+, Python 3.11.17 | [v2-oracle-20270102.json](evals/results/v2-oracle-20270102.json) |
+| heuristic (no model) | 39.24 | 3.53 | 4.27 | 26 | 3cbfaabc0db0c34e69f1baa4628949e73613f546 | 2027-01-02T01:11:26+00:00 | Intel(R) Xeon(R) Processor, 8 logical cores, Linux 6.12.115+, Python 3.11.17 | [v2-heuristic-20270102.json](evals/results/v2-heuristic-20270102.json) |
 
-Suite SHA-256: ae5e9970950f35f788379280d244cc9bfba64f2933c087db686b1bf1208b4ec1. Corpus: rabbithole-tasks-v1; index fingerprint: ae52852cdfefcf3a15845d8defb9d75ca76f01231cef5d842f5ef4b7dfb39eb8.
+Suite SHA-256: 4d331a78b9da8612ae6ee47916cf88c7cf25805bf1e498ff47a7ef0f36ac0fda. Corpus: rabbithole-tasks-v2; index fingerprint: 1bd2984becf433ac067274cebdd3df89db0d0871cbc40c72e5ba30f955a1dd36.
 
 <!-- arp-eval:end -->
 

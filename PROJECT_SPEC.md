@@ -527,24 +527,25 @@ the committed report's non-latency metrics exactly, and `oracle` must score
 
 Results (only from committed reports under `evals/results/`). The generated
 tables in [README](README.md#oracle-and-heuristic-results) show both
-model-free baselines on all 26 `tasks/v1` tasks, split `all`, from
-[v1-oracle-20261231.json](evals/results/v1-oracle-20261231.json) and
-[v1-heuristic-20261231.json](evals/results/v1-heuristic-20261231.json):
+model-free baselines on all 26 `tasks/v2` tasks, split `all`, from
+[v2-oracle-20270102.json](evals/results/v2-oracle-20270102.json) and
+[v2-heuristic-20270102.json](evals/results/v2-heuristic-20270102.json):
 
 | Mode / config | Suite | n | Completion | Tool-sel. recall | Citation validity | Calls / task | p95 latency | Reported cost |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| oracle | v1 | 26 | 26/26 (1.000) | 1.000 | 1.000 (n=23) | 2.27 | 7.08 ms | n/a |
-| heuristic | v1 | 26 | 17/26 (0.654) | 0.923 | 1.000 (n=20) | 1.00 | 4.78 ms | n/a |
-| single-shot (Qwen3-1.7B Q4_K_M, local CPU) | v1 | not run | not run | not run | not run | not run | not run | zero spend |
-| agent (Qwen3-1.7B Q4_K_M, local CPU) | v1 | not run | not run | not run | not run | not run | not run | zero spend |
+| oracle | v2 | 26 | 26/26 (1.000) | 1.000 | 1.000 (n=23) | 2.27 | 6.58 ms | n/a |
+| heuristic | v2 | 26 | 16/26 (0.615) | 0.923 | 1.000 (n=19) | 1.00 | 4.27 ms | n/a |
+| single-shot (Qwen3-1.7B Q4_K_M, local CPU) | v2 | not run | not run | not run | not run | not run | not run | zero spend |
+| agent (Qwen3-1.7B Q4_K_M, local CPU) | v2 | not run | not run | not run | not run | not run | not run | zero spend |
 
 Calls / task above is the report's total tool calls divided by scored tasks.
+The `tasks/v1` M4 records remain in `evals/results/v1-oracle-20261231.json` and `evals/results/v1-heuristic-20261231.json`.
 
 Optional hosted extra (separate table; never a headline number):
 
 | Mode / config | Suite | n | Completion | Tool-sel. recall | Citation validity | Calls / task | p95 latency | Reported cost |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| agent (hosted, `cline-pass/deepseek-v4.1-flash`) | v1 | not run (Cline paused) | not run | not run | not run | not run | not run | not run |
+| agent (hosted, `cline-pass/deepseek-v4.1-flash`) | v2 | not run (Cline paused) | not run | not run | not run | not run | not run | not run |
 
 Each live row also shows model id, run date, and provider.
 

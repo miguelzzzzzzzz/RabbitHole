@@ -892,6 +892,7 @@ Tests
 
 Scope
 - M4 closed on 2027-01-02 after Chad's passing re-check at `daa8430`. Before the first M5 `live-local` baseline, fix the carried review items listed in TODO.md: M4 MINOR-3 to MINOR-7, MINOR-9 and MINOR-11, M3 MINOR-4 and M1 R-2.
+- Task suite v2 reports: `evals/results/v2-oracle-20270102.json` and `evals/results/v2-heuristic-20270102.json`, from clean runs at `3cbfaab` (--split all, offline hashing index, lexical retrieval): oracle 26/26 completed and 26/26 with full support; heuristic 16/26 completed and 16/26 with full support; both 26 scored, 0 flagged in total.
 - Task suite v2 (2027-01-02, M4 MINOR-8): `tasks/v2/` is the hand-authored suite for new evaluations, with its own corpus (`rabbithole-tasks-v2`). It removes the shortcut in `multihop-designer-employer`, forbids `calculator` and `fetch_url` on the distractor tasks, and replaces the ungraded second injection instruction with a graded planted URL (`tasks/v2/README.md`). CI runs the oracle check on both suites. `tasks/v1/` stays unchanged as the M4 record with its 2026-12-31 reports. Abstention in M5: no score floor; only `GiveUp` counts, to be stated in the README.
 - `OpenAICompatibleProvider` (local, **default**), hardened from M1: retries
   on 5xx/connection errors with backoff, timeouts sized for CPU, usage

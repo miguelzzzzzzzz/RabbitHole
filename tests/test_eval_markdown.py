@@ -36,8 +36,8 @@ from agentic_research.eval.tasks import load_suite
 from rag_index import FIXTURE_CORPUS, FIXTURE_CORPUS_ID, SUITE_V1, build_index
 
 ROOT = Path(__file__).resolve().parent.parent
-ORACLE = ROOT / "evals" / "results" / "v1-oracle-20261231.json"
-HEURISTIC = ROOT / "evals" / "results" / "v1-heuristic-20261231.json"
+ORACLE = ROOT / "evals" / "results" / "v2-oracle-20270102.json"
+HEURISTIC = ROOT / "evals" / "results" / "v2-heuristic-20270102.json"
 
 
 def _load(path: Path) -> EvalReport:
@@ -161,16 +161,16 @@ def test_renders_committed_runs_with_counts_intervals_and_provenance() -> None:
         [SourceReport(ORACLE, oracle), SourceReport(HEURISTIC, heuristic)], base=ROOT
     )
     assert _row(text, "Task completion") == (
-        "| Task completion | 26/26 (1.000) | 17/26 (0.654) [0.462, 0.846] |"
+        "| Task completion | 26/26 (1.000) | 16/26 (0.615) [0.423, 0.808] |"
     )
     assert _row(text, "Completed with all gold evidence cited (secondary)") == (
         "| Completed with all gold evidence cited (secondary) | 26/26 (1.000) | "
         "16/26 (0.615) [0.423, 0.808] |"
     )
     assert _row(text, "Answer exact match") == (
-        "| Answer exact match | 1.000 (n=22) | 0.636 (n=22) [0.455, 0.818] |"
+        "| Answer exact match | 1.000 (n=22) | 0.591 (n=22) [0.364, 0.773] |"
     )
-    assert _row(text, "multi_hop") == "| multi_hop | 4/4 | 1/4 |"
+    assert _row(text, "multi_hop") == "| multi_hop | 4/4 | 0/4 |"
     assert _row(text, "Tool calls") == "| Tool calls | 59 | 26 |"
     assert "oracle (harness check)" in text
     assert "heuristic (no model)" in text
@@ -186,7 +186,13 @@ def test_renders_committed_runs_with_counts_intervals_and_provenance() -> None:
 
 
 def test_committed_reports_are_clean_and_readme_matches() -> None:
-    suite = load_suite(SUITE_V1)
+    suite = load_suite(ROOT / "tasks" / "v2")
+    old = load_suite(SUITE_V1)
+    for mode in ("oracle", "heuristic"):
+        previous = _load(ROOT / "evals" / "results" / f"v1-{mode}-20261231.json")
+        assert previous.mode == mode and previous.suite == old.name
+        assert previous.suite_sha256 == old.sha256
+        assert exclusion_reasons(previous) == ()
     for path, mode in ((ORACLE, "oracle"), (HEURISTIC, "heuristic")):
         report = _load(path)
         assert report.mode == mode
